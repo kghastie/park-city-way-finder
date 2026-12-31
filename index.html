@@ -533,7 +533,7 @@ function makeRouter(G, S, extraWalks, known = {}) {
   for (const [a, b] of known.links || []) for (const r of G.runs) if (r.key === a) for (const x of liftIx[b] || []) add(r.first + r.seg.length, { to: E(x, 0), hop: 150 });
   for (const [a, b, d] of extraWalks || []) for (const x of liftIx[a] || []) for (const y of liftIx[b] || []) add(E(x, 0), { to: E(y, 0), walk: d });
 
-  const liftState = (n, o) => o.shut?.has(n) ? 'Closed' : o.opened?.has(n) ? 'Open' : S.lifts[n]?.[0];
+  const liftState = (n, o) => o.shut?.has(n) ? 'Closed' : o.opened?.has(n) || S.lifts[n]?.[0] === 'Scheduled' ? 'Open' : S.lifts[n]?.[0];   // Scheduled: not started yet today, so plan on it
   const closeAt = n => { const c = S.lifts[n]?.[1]; if (!c) return DEFAULT_CLOSE; const [h, m] = c.split(':'); return h * 60 + +m; };
   const rideMin = l => l.len / (FIXED.test(l.n) ? 2.3 : 5) / 60 + (S.lifts[l.n]?.[2] || 3);
   const trail = r => r.o ? S.trails[r.o] : undefined;
@@ -1161,6 +1161,24 @@ function makeGps(G, SH, R) {
   return { toXY, places, nearest, follower, lines };
 }
 
+// Newer lift, run and grooming status than the one built into the page. Only in the GitHub Pages build.
+const LIVE_KEY = 'pc-live-1', LIVE_AT = 'kghastie/park-city-way-finder';
+function liveApply(S, f) {                          // puts a newer status into STATUS; false if it is older or unusable
+  if (!f || !(f.time > S.time) || !f.lifts || !f.trails || Object.keys(f.lifts).length < 20) return false;
+  if (f.time.slice(0, 10) !== S.time.slice(0, 10)) S.picks = [];   // groomer picks belong to one day
+  const min = +f.time.slice(11, 13) * 60 + +f.time.slice(14, 16), up = Object.values(f.lifts).filter(l => /Open|Scheduled/.test(l[0])).length, night = (min < 480 || min > 1050) && up < 8;
+  for (const n in f.lifts) if (S.lifts[n]) S.lifts[n] = night ? ['Scheduled', ...f.lifts[n].slice(1)] : f.lifts[n];   // everything closed for the night: plan as if it will run
+  for (const n in f.trails) if (n in S.trails) { S.trails[n] = f.trails[n]; if (S.lifts[n]) S.trails[n + ' (run)'] = f.trails[n]; }
+  S.time = f.time; return true;
+}
+async function liveGet(now) {                       // now: ask the slower, uncached address first
+  const urls = [['https://raw.githubusercontent.com/' + LIVE_AT + '/data/status.json', {}], ['https://api.github.com/repos/' + LIVE_AT + '/contents/status.json?ref=data', { headers: { Accept: 'application/vnd.github.raw' } }]];
+  if (now) urls.reverse();
+  for (const [u, o] of urls) try { const r = await fetch(u, { ...o, cache: 'no-cache', signal: AbortSignal.timeout(9000) }); if (r.ok) return await r.json(); } catch {}
+  return null;
+}
+try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
+
 {
 const R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -1179,10 +1197,11 @@ const deg = x => `<b class="deg" style="background:rgb(${ramp(x)});color:${x < 3
 const pitch = n => { const p = PITCH[R.runKey(n)]; return p?.[2] ? `, <span class="nb">${Math.round(Math.atan2(p[1], p[0]) * 180 / Math.PI)}° avg,</span> <span class="nb">${deg(p[2])} max</span>` : ''; };   // average over the run, and its steepest 100 m
 const groomed = n => (STATUS.picks || []).includes(n) ? 'groomed, groomer pick' : STATUS.trails[n] & 2 ? 'groomed' : 'not groomed';
 const VILLAGE = LIFTS.filter(n => sideOf(areaOf(n)) === 'V'), CANYONS = LIFTS.filter(n => sideOf(areaOf(n)) === 'C');
-const fresh = () => ({ stamp: STATUS.time, view: 'to', shut: [], opened: [] });
-let s = fresh(); try { const o = JSON.parse(localStorage.getItem(KEY)); if (o?.stamp === STATUS.time) s = { ...s, ...o }; } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
+const LIVE = typeof liveApply === 'function', running = () => Object.values(STATUS.lifts).filter(l => l[0] === 'Open').length >= 8;
 const mt = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Denver', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute }; };
+const fresh = () => ({ stamp: STATUS.time, view: 'to', shut: [], opened: [] });
+let s = fresh(); try { const o = JSON.parse(localStorage.getItem(KEY)); if (LIVE ? o?.used === mt().day : o?.stamp === STATUS.time) s = { ...s, ...o }; } catch {}
+const save = () => { if (LIVE) s.used = mt().day; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
 const clock = m => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(Math.round(m) % 60).padStart(2, '0')}`;
 const isToday = () => mt().day === STATUS.time.slice(0, 10);
 const live = () => { if (s.noon) return 720; const t = mt(); return isToday() && t.min > 480 && t.min < 1050 ? t.min : null; };   // outside ski hours, plan without the clock
@@ -1309,7 +1328,7 @@ const fits = (v, area) => { const f = F(v); return (!f.side || sideOf(area) === 
 const bySide = (v, draw) => [['Mountain Village side', VILLAGE], ['Canyons side', CANYONS]].map(([h, l]) => { const m = l.filter(n => fits(v, areaOf(n))); return m.length ? `<h2>${h}</h2>${draw(m)}` : ''; }).join('') || '<p>No lifts match.</p>';
 
 // Search ignores the filters and includes closed lifts and runs, so a name always turns up if it exists.
-const liftCell = (n, o, a = 'lift') => { const st = R.liftState(n, o), open = st === 'Open'; return btn(a, esc(nice(n)) + (open ? '' : `<small>${st === 'OnHold' ? 'on hold' : 'closed'}</small>`), open ? '' : 'off', n); };
+const liftCell = (n, o, a = 'lift') => { const st = R.liftState(n, o), open = st === 'Open'; return btn(a, esc(nice(n)) + (open ? STATUS.lifts[n][0] === 'Scheduled' && !o.opened.has(n) && running() ? '<small>scheduled</small>' : '' : `<small>${st === 'OnHold' ? 'on hold' : 'closed'}</small>`), open ? '' : 'off', n); };
 const runCell = (n, o) => { const k = R.runKey(n), open = R.isOpen(k, o), on = R.spots(k); return btn('run', mark(STATUS.trailInfo[n][1]) + esc(n) + `<small>${!on ? 'not on my map' : (open ? groomed(n) : 'closed') + pitch(n)}</small>`, open && on ? '' : 'off', n); };
 const quick = (o, a) => { const q = R.liftState(QMV, o) === 'Open' && R.liftState(QCV, o) === 'Open', no = q ? '' : '<small>closed</small>'; return a === 'from' ? btn('at', 'Quicksilver, Mountain Village end', '', 'qv') + btn('at', 'Quicksilver, Canyons end', '', 'qc') : btn('gondola', 'Quicksilver Gondola' + no, q ? '' : 'off'); };
 const plain = t => t.normalize('NFD').toLowerCase().replace(/[^a-z0-9 /]/g, '').replace(/\//g, ' ').trim();
@@ -1327,6 +1346,31 @@ function find(v, text) {
   return hit.length ? note + `<div class="${v === 'choose' || v === 'runs' ? 'list' : 'grid'}">${hit.slice(0, 14).map(x => x[1][2]()).join('')}</div>` + (hit.length > 14 ? `<p>${hit.length - 14} more. Keep typing.</p>` : '') : `<p>Nothing called that. ${v === 'where' ? 'This searches lifts.' : v === 'runs' ? 'This searches green, blue and black runs.' : 'This searches lifts and green, blue and black runs.'}</p>`;
 }
 const searchBox = (v, under = '') => `<input type="search" data-search="${v}" placeholder="${v === 'where' ? 'Search lifts' : v === 'runs' ? 'Search runs' : 'Search lifts and runs'}" aria-label="${v === 'where' ? 'Search lifts' : v === 'runs' ? 'Search runs' : 'Search lifts and runs'}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">${under}<div id="found" aria-live="polite" hidden></div>`;
+
+// ---- Newer status: keeps the route, and says so when something ahead on it has closed
+let checking = false, checked = 0, cnote = '';
+function takeStatus(f) {
+  const was = {}, open = k => STATUS.lifts[k] ? /Open|Scheduled/.test(STATUS.lifts[k][0]) : !!(STATUS.trails[k] & 1);
+  for (const k of [...s.shut, ...s.opened]) was[k] = open(k);
+  if (!liveApply(STATUS, f)) return false;
+  try { localStorage.setItem(LIVE_KEY, JSON.stringify(f)); } catch {}
+  const keep = k => open(k) === was[k]; s.shut = s.shut.filter(keep); s.opened = s.opened.filter(keep); s.stamp = STATUS.time;   // your own mark lasts until the resort changes that one
+  return true;
+}
+function refresh() {                                // show the new status without disturbing typing or an open list
+  if (/INPUT|SELECT/.test(document.activeElement?.tagName)) return save();
+  if ((s.view === 'options' || s.view === 'none' && !s.none?.missing) && s.goal && !s.laps) return plan(s.goal, s.title || 'New way');
+  if (s.view === 'options' && s.laps) return act.laps();
+  redraw();
+}
+async function check(now) {
+  if (!LIVE || checking) return; checking = true; checked = Date.now(); cnote = ''; if (now) redraw();
+  const f = await liveGet(now), got = takeStatus(f); checking = false; if (now && !got) cnote = f ? 'Nothing newer' : 'No signal';
+  if (got) refresh(); else if (now) redraw();
+}
+const broken = () => { if (!LIVE || !s.route) return null; const o = opts(), up = k => R.liftState(k, o) === 'Open';
+  const x = s.route.steps.slice(s.i).find(x => x.kind === 'lift' ? !x.keys.every(up) : x.kind === 'run' && x.known && !R.isOpen(x.key, o)); if (x) return stepName(x);
+  return s.goal?.ride && !pair(s.goal.ride).every(up) ? nice(s.goal.ride).replace(/ [MC]V Side/, '') : s.goal?.run && !R.isOpen(s.goal.run, o) ? s.goal.name : null; };
 
 // ---- GPS: only when the page was built with gps.js (GitHub Pages). Position never leaves the phone.
 const GPS = typeof makeGps === 'function' && navigator.geolocation ? makeGps(GRAPH, SHAPES, R) : null, GKEY = 'pc-gps-1';
@@ -1431,12 +1475,12 @@ const views = {
     const facts = x.kind === 'run' ? [[x.rating.toLowerCase(), x.groomed ? 'groomed' : x.known ? 'not groomed' : "not on the resort's list", x.steep ? `${steep(x.steep)}, ${x.steep}° max` : ''].filter(Boolean).join(', '), x.flat > 120 ? 'Flat stretch: keep your speed' : x.slow ? 'Slow zone' : '', x.guess ? 'Unverified link: follow the signs' : ''] :
       x.kind === 'lift' ? [x.down ? 'Ride it down' : x.across ? 'Ride it across' : 'Ride to the top', `${x.sure ? 'Closes ' : 'Closing time not listed, maybe '}${x.sure ? clock(x.closes) : '3:30'}`] : [`About ${x.len} metres`];
     return head('options') + `<div class="sign ${x.kind === 'run' ? x.rating : x.kind}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[x.kind === 'run' ? x.rating : x.kind]}</svg><h1>${esc(stepName(x))}</h1>${facts.filter(Boolean).map(f => `<p>${esc(f).replace(/(\d+)° max/, (_, x) => `<span class="nb">${deg(+x)} max</span>`)}</p>`).join('')}<p class="next">${n ? 'Then ' + esc(short(n)) : 'Then ' + esc(s.goal.home ? 'home' : s.goal.label)}</p></div>
-    ${off ? `<div class="offr">${btn('reroute', 'You look off the route<small>Find a new way from here</small>', 'main')}</div>` : ''}<div class="under"><span>Step ${s.i + 1} of ${r.steps.length}${gpsOn ? ` <span id="gps">${gnote || leftText()}</span>${s.auto && s.i ? ' ' + btn('unstep', 'Back a step') : ''}` : GPS ? ' ' + btn('follow', 'Follow with GPS') : ''}${s.msg ? '. ' + esc(s.msg) : ''}${s.undo ? ' ' + btn('undo', 'Undo') : ''}</span>${runId(x) ? marks(runId(x)) : ''}</div><div class="pair">${x.kind === 'walk' ? btn('prev', 'Previous') : btn('closed', "It's closed", 'shut')}${btn('next', 'Next', 'main')}</div>`;
+    ${broken() ? `<div class="offr">${btn('detour', esc(broken()) + ' has closed<small>Find a new way</small>', 'shut')}</div>` : off ? `<div class="offr">${btn('reroute', 'You look off the route<small>Find a new way from here</small>', 'main')}</div>` : ''}<div class="under"><span>Step ${s.i + 1} of ${r.steps.length}${gpsOn ? ` <span id="gps">${gnote || leftText()}</span>${s.auto && s.i ? ' ' + btn('unstep', 'Back a step') : ''}` : GPS ? ' ' + btn('follow', 'Follow with GPS') : ''}${s.msg ? '. ' + esc(s.msg) : ''}${s.undo ? ' ' + btn('undo', 'Undo') : ''}</span>${runId(x) ? marks(runId(x)) : ''}</div><div class="pair">${x.kind === 'walk' ? btn('prev', 'Previous') : btn('closed', "It's closed", 'shut')}${btn('next', 'Next', 'main')}</div>`;
   },
   status() {
     const row = (n, open, label) => `<div class="row"><span>${esc(label || nice(n))}</span>${btn('flip', open ? 'Open' : 'Closed', open ? 'Open' : 'shut', n)}</div>`, o = opts();
     const closed = [...s.shut, ...s.opened].filter(k => !STATUS.lifts[k]).sort(az);
-    return head(s.prev || 'to') + `<main><h1>Lifts and closures</h1>${closed.length ? '<h2>Runs you corrected</h2>' + closed.map(k => row(k, s.opened.includes(k))).join('') : ''}${row(QMV, R.liftState(QMV, o) === 'Open' && R.liftState(QCV, o) === 'Open', 'Quicksilver')}${filters("status")}${bySide("status", l => l.map(n => row(n, R.liftState(n, o) === "Open")).join(""))}${btn('reset', 'Clear my changes')}${GPS ? `<h2>GPS</h2><div class="row"><span>Move to the next step by itself</span>${btn('gps', gpsOn ? 'On' : 'Off')}</div><p>Works while this page is on screen. Your position stays on this phone.</p>` : ''}<h2>For testing</h2><p>Pretend settings, for trying routes. Marks you make while testing are dropped when you turn it off.</p>${[['noon', "Pretend it's noon"], ['allUp', 'Pretend all lifts are open']].map(([k, l]) => `<div class="row"><span>${l}</span>${btn('test', s[k] ? 'On' : 'Off', s[k] ? 'testing' : '', k)}</div>`).join('')}<p>Routes come from OpenStreetMap contributors and can be wrong.</p></main>`;
+    return head(s.prev || 'to') + `<main><h1>Lifts and closures</h1>${LIVE ? btn('check', checking ? 'Checking…' : 'Check for newer status' + (cnote ? `<small>${cnote}</small>` : ''), 'main') : ''}${closed.length ? '<h2>Runs you corrected</h2>' + closed.map(k => row(k, s.opened.includes(k))).join('') : ''}${row(QMV, R.liftState(QMV, o) === 'Open' && R.liftState(QCV, o) === 'Open', 'Quicksilver')}${filters("status")}${bySide("status", l => l.map(n => row(n, R.liftState(n, o) === "Open")).join(""))}${btn('reset', 'Clear my changes')}${GPS ? `<h2>GPS</h2><div class="row"><span>Move to the next step by itself</span>${btn('gps', gpsOn ? 'On' : 'Off')}</div><p>Works while this page is on screen. Your position stays on this phone.</p>` : ''}<h2>For testing</h2><p>Pretend settings, for trying routes. Marks you make while testing are dropped when you turn it off.</p>${[['noon', "Pretend it's noon"], ['allUp', 'Pretend all lifts are open']].map(([k, l]) => `<div class="row"><span>${l}</span>${btn('test', s[k] ? 'On' : 'Off', s[k] ? 'testing' : '', k)}</div>`).join('')}<p>Routes come from OpenStreetMap contributors and can be wrong.</p></main>`;
   }
 };
 
@@ -1460,6 +1504,13 @@ function plan(goal, title) {
 function redraw() { const y = scrollY, q = app.querySelector('[data-search]')?.value; show(); if (q) { const i = app.querySelector('[data-search]'); i.value = q; i.dispatchEvent(new Event('input', { bubbles: true })); } scrollTo(0, y); }
 const endTest = () => { s.noon = s.allUp = false; if (s.keep) Object.assign(s, s.keep); s.keep = s.undo = null; };
 const act = {
+  check: () => { check(true); },
+  detour: () => { const x = s.route.steps[s.i], o = opts(), need = s.goal.run || s.goal.ride;
+    if (need && !(s.goal.run ? R.isOpen(need, o) : pair(need).every(k => R.liftState(k, o) === 'Open'))) { if (x) s.from = { ...s.from, label: 'where ' + stepName(x) + ' starts', nodes: [x.at], home: false }; return plan(s.goal, s.title || 'New way'); }
+    if (gpsOn && fix && Date.now() - fix.t < 60000 && GPS.places(fix.x, fix.y, fix.acc).length) return act.reroute();
+    s.from = { ...s.from, label: 'where ' + stepName(x) + ' starts', nodes: [x.at], home: false }; const r = R.route([x.at], s.goal.nodes, o), same = r.find(y => y.mode === s.route.mode) || r[0]; s.undo = null;
+    if (!same) { s.none = R.why([x.at], s.goal.nodes, o); return show('none'); }
+    s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.auto = false; s.msg = 'New route'; show('step'); },
   locate: () => { gnote = ''; locate(f => { spots = GPS.places(f.x, f.y, f.acc); setGps(true); if (s.view !== 'where') return;
       if (spots.length === 1) return act.spot(0); if (spots.length) return show('spots');
       const m = GPS.nearest(f.x, f.y); gnote = m > 2000 ? "You're not on the mountain yet. Pick a place below." : `Nothing I know within reach, the nearest run or lift is ${Math.round(m / 10) * 10} m away. Pick a place below.`; show(); }, e => { gnote = gpsWhy(e); if (s.view === 'where') show(); }); show(); },
@@ -1514,7 +1565,8 @@ app.addEventListener('click', e => { const b = e.target.closest('[data-act]'); i
   if (s.view !== v || b.dataset.act === 'next') scrollTo(0, 0); });
 app.addEventListener('change', e => { if (e.target.dataset.lunch !== undefined) { const k = dayKey(), D = dayOf(k), w = e.target.value, rest = D.stops.filter(x => x !== 'lunch'); const E = { ...D, lunch: w || D.lunch, stops: w ? (D.stops.includes('lunch') ? D.stops : [...rest, 'lunch']) : rest, done: D.done - (!w && D.stops.slice(0, D.done).includes("lunch") ? 1 : 0) }; setDay(k, { ...E, stops: w ? bestOrder(E, dayOpts(k), ...dayStart(k, E)) : rest }); redraw(); return; } const v = e.target.dataset.filter; if (v) act.filter(`${v}|area|${e.target.value}`); });
 app.addEventListener('input', e => { const v = e.target.dataset.search; if (!v) return; const html = find(v, e.target.value), f = document.getElementById('found'); f.innerHTML = html; f.hidden = !html; document.getElementById('browse').hidden = !!html; });
-document.addEventListener('visibilitychange', syncGps);
+document.addEventListener('visibilitychange', () => { syncGps(); if (!document.hidden && Date.now() - checked > 120000) check(); });
+if (LIVE) { setInterval(() => { if (!document.hidden && Date.now() - checked >= 290000) check(); }, 30000); setTimeout(check, 0); }
 if (GPS && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 try { show(); } catch { s = fresh(); show(); }
 }

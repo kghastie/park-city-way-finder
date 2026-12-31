@@ -3,7 +3,7 @@ const BOX = 'pc-1';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(clients.claim()));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || /github(usercontent)?\.com$/.test(new URL(e.request.url).hostname)) return;   // the live status must never come from the saved copy
   const page = e.request.mode === 'navigate', key = page ? new URL('./', self.registration.scope).href : e.request;
   const net = fetch(e.request, page ? { cache: 'no-cache' } : undefined).then(async r => { if (r.ok || r.type === 'opaque') { const c = await caches.open(BOX); await c.put(key, r.clone()); } return r; });
   e.waitUntil(net.catch(() => {}));
