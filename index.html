@@ -627,7 +627,12 @@ function makeRouter(G, S, extraWalks, known = {}) {
     return n;
   }
   function rest(n, o) { const end = bottom(n, o); let mins = 0, len = 0, flat = 0, x = n; for (let i = 0; x !== end && nextOn.has(x) && i < 500; i++) { const y = nextOn.get(x), e = adj[x].find(e => e.to === y && e.run); if (e) { mins += (e.len - e.flat) / 420 + e.flat / 110; len += e.len; flat += e.flat; } x = y; } return { end, mins, len, flat }; }   // skiing the run out from n
-  const reach = (starts, sets, o = {}) => { const res = search(starts, { ...o, mode: 'nice', hard: true }), out = sets.map(g => best(res, g)); if (!o.block?.size || out.every(Boolean)) return out; const soft = search(starts, { ...o, mode: 'nice', block: null }); return out.map((r, i) => r || best(soft, sets[i])); };   // one search, many goals
+  const reachAny = (starts, sets, o = {}) => { const res = search(starts, { ...o, mode: 'nice', hard: true }), out = sets.map(g => best(res, g)); if (!o.block?.size || out.every(Boolean)) return out; const soft = search(starts, { ...o, mode: 'nice', block: null }); return out.map((r, i) => r || best(soft, sets[i])); };   // one search, many goals
+  function reach(starts, sets, o = {}) {            // the same, but gets off at Quicksilver's middle station when that is quicker, as route() does
+    const alt = {}, via = k => alt[k] ??= search(starts, { ...o, mode: 'nice', hard: true, shut: new Set([...(o.shut || []), k]) });
+    return reachAny(starts, sets, o).map((r, i) => { const k = r?.steps.find(s => s.kind === 'lift' && s.keys.length > 1)?.keys[1], a = k && best(via(k), sets[i]);
+      return a && a.mins < r.mins && roughLen(a) <= roughLen(r) + 150 && blockLen(a, o) <= blockLen(r, o) ? a : r; });
+  }
   const ride = n => rideMin(G.lifts[liftIx[n][0]]);
   function here(starts, goals, o = {}) { const r = best(search(starts, { ...o, mode: 'fast' }), goals); return r && !r.steps.length ? r.goal : null; }
 
