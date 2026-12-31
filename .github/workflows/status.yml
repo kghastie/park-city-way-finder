@@ -1,0 +1,23 @@
+name: Resort status
+on:
+  workflow_dispatch:
+  schedule:            # UTC. Every 5 minutes 6 AM to 5 PM in Park City, and a few times overnight. GitHub may start these late.
+    - cron: '2-59/5 13-23 * * *'
+    - cron: '7 0,3,6,9 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: status
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - run: node fetch_status.mjs
+      - name: Put it on the data branch, replacing the last one
+        run: |
+          mkdir out && cp status.json out/ && cd out
+          git init -q -b data && git add status.json
+          git -c user.name=status-bot -c user.email=status-bot@users.noreply.github.com commit -qm "Resort status"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" data
