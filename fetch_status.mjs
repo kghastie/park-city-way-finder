@@ -7,7 +7,7 @@ else { const r = await fetch(URL_, { signal: AbortSignal.timeout(30000) }); cons
 // the page holds the feed twice; use the copy with readable names ("Blue", not 2)
 const feeds = [...text.matchAll(/FR\.TerrainStatusFeed\s*=\s*(\{.*\})\s*;?/g)].map(m => { try { return JSON.parse(m[1]); } catch { return null; } });
 const feed = feeds.find(f => /^\d{4}-\d\d-\d\dT/.test(f?.Date) && typeof f.GroomingAreas?.[0]?.Trails?.[0]?.Difficulty === 'string');
-if (!feed) { console.log('No readable feed. Has the page changed?', text.length, 'characters, title:', text.match(/<title>([^<]*)/)?.[1]?.trim().slice(0, 80), '| mentions of the feed:', text.split('TerrainStatusFeed').length - 1, '| copies parsed:', feeds.map(f => f && f.Date), '| start:', JSON.stringify(text.slice(0, 160))); process.exit(1); }
+if (!feed) { console.log('No readable feed. Has the page changed?', text.length, 'characters, title:', text.match(/<title>([^<]*)/)?.[1]?.trim().slice(0, 80), '| mentions of the feed:', text.split('TerrainStatusFeed').length - 1, '| copies parsed:', feeds.map(f => f && f.Date), '| start:', JSON.stringify(text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').slice(0, 600))); process.exit(1); }
 const list = feed.Lifts?.length ? feed.Lifts : feed.GroomingAreas.flatMap(a => a.Lifts || []), lifts = {}, trails = {};
 for (const l of list) lifts[l.Name.trim()] = [String(l.Status), l.CloseTime || '', Number(l.WaitTimeInMinutes) || 0];
 for (const a of feed.GroomingAreas) for (const t of a.Trails) trails[t.Name.trim()] = (t.IsOpen ? 1 : 0) + (t.IsGroomed ? 2 : 0);
