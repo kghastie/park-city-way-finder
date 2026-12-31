@@ -683,9 +683,11 @@ function makeRouter(G, S, extraWalks, known = {}) {
     if (all.length) all = unblocked(all, o);
     const least = Math.min(...all.map(roughLen)); all = all.filter(r => roughLen(r) <= least + 150);
     all = [40, 90].map(m => all.filter(r => r.mins <= m)).find(x => x.length) || [];   // long queues can push everything past 40 min
-    all.sort((a, b) => b.score - a.score); const used = new Set(), out = [];
-    for (const r of all) { const main = r.steps.filter(s => s.kind === 'run').sort((a, b) => b.len - a.len)[0].key; if (used.has(main)) continue; used.add(main); out.push(r); if (out.length === 3) break; }
-    return out;
+    all.sort((a, b) => b.score - a.score); const good = all.filter(r => r.score > 0 && !r.steps.some(s => s.down)), used = new Set(), out = [];   // fewer than three is fine, a bad one is not
+    const runs = r => r.steps.filter(s => s.kind === 'run').sort((a, b) => b.len - a.len), take = r => { runs(r).forEach(s => { if (s.len >= 400) used.add(s.key); }); used.add(runs(r)[0].key); out.push(r); };
+    for (const r of good) if (out.length < 3 && !used.has(runs(r)[0].key)) take(r);
+    for (const r of good) if (out.length < 3 && !out.includes(r) && runs(r).some(s => s.len >= 400 && !used.has(s.key) && !o.skip?.has(s.key))) take(r);   // then ones that add another real run
+    return out.length ? out.sort((a, b) => b.score - a.score) : all.filter(r => !r.steps.some(s => s.down)).slice(0, 1);
   }
   // can a named sequence be followed? used to check against routes really skied
   function follows(names, o = {}) {
@@ -1187,7 +1189,7 @@ async function liveGet(now) {                       // now: ask the slower, unca
 }
 try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 
-const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
+const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
 const R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
