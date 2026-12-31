@@ -1257,7 +1257,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const VERSION = 'Version 16, Dec 31, 2026, 8:17 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 17, Dec 31, 2026, 9:32 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1371,7 +1371,7 @@ function buildDay(k) {                            // targets and lunch first, th
   setDay(k, now.E); s.left = left.join(', ');
 }
 // On the day, plan from the place on the first screen, however you got there. Otherwise from the last stop done, or the condo.
-const dayNow = k => k === mt().day ? live() : null, dayFrom = (k, D) => dayNow(k) != null && s.from ? s.from : D.done && D.pos ? D.pos : START.home;
+const dayNow = k => { const t = mt(), m = s.noon ? 720 : t.min; return k === t.day && m > 480 && m < 1050 ? m : null; }, dayFrom = (k, D) => dayNow(k) != null && s.from ? s.from : D.done && D.pos ? D.pos : START.home;
 const dayAway = (k, D) => D.done > 0 || !dayFrom(k, D).home;
 const dayStart = (k, D) => { const now = dayNow(k); return [dayFrom(k, D).nodes, now == null ? D.at : dayAway(k, D) ? now : Math.max(now, D.at)]; };
 const STAR = on => `<svg class="star" viewBox="0 0 100 100" fill="${on ? '#f5a300' : 'none'}" stroke="${on ? '#f5a300' : 'currentColor'}" stroke-width="8" stroke-linejoin="round" aria-hidden="true"><path d="M50 8 62 38 94 40 69 60 78 92 50 74 22 92 31 60 6 40 38 38z"/></svg>`;
@@ -1495,7 +1495,7 @@ const views = {
   },
   where() {                                         // kept bare on purpose: type a lift, or tap one
     const o = opts(), end = (v, label) => `<button data-act="end" data-arg="${v}" aria-pressed="${(s.end || '') === v}" class="${(s.end || '') === v ? 'on' : ''}">${label}</button>`;
-    return head('to') + `<main><h1>Where are you?</h1>${GPS ? btn('locate', busy ? 'Finding you…' : 'Use my location', 'main') + (gnote ? `<p class="note">${esc(gnote)}</p>` : '') : ''}${searchBox('where', `<div class="seg">${end('', "I'm at the bottom")}${end('top', "I'm at the top")}</div>`)}<div id="browse"><p class="or">or</p>
+    return head(s.toDay ? 'day' : 'to') + `<main><h1>Where are you?</h1>${GPS ? btn('locate', busy ? 'Finding you…' : 'Use my location', 'main') + (gnote ? `<p class="note">${esc(gnote)}</p>` : '') : ''}${searchBox('where', `<div class="seg">${end('', "I'm at the bottom")}${end('top', "I'm at the top")}</div>`)}<div id="browse"><p class="or">or</p>
     ${btn('at', 'At the condo', '', 'home')}<div class="grid">${LIFTS.map(n => liftCell(n, o, 'from')).join('')}${quick(o, 'from')}${btn('at', 'Canyons Village base', '', 'cv')}</div></div></main>`;
   },
   spots() {
@@ -1531,8 +1531,8 @@ const views = {
       return (l.free > 25 ? `<p class="free">About ${Math.round(l.free / 5) * 5} min free before lunch</p>` : '') + `<div class="stop"><div><b class="when">${l.bad ? '' : clock(l.eat || l.arr)}</b><b>${esc(nameOf(l.id, D))}</b>${l.bad ? `<p class="note">${esc(l.bad)}</p>` : `<small>${via(l)}</small>`}</div>${isHome ? '' : `<div class="nudge">${at > D.done ? btn('dmove', 'Up', '', at + '|-1') : ''}${at < D.stops.length - 1 ? btn('dmove', 'Down', '', at + '|1') : ''}${btn('dcut', 'Remove', '', at)}</div>`}</div>`; };
     const spare = last.arr ? 960 - last.arr : 0, days = dates();
     return head('to') + `<main><h1>My day</h1><div class="seg">${days.map(x => `<button data-act="dday" data-arg="${x}" aria-pressed="${x === k}" class="${x === k ? 'on' : ''}">${dayName(x)}</button>`).join('')}</div>
-    ${k === mt().day ? nextBtn('main') : ''}${picks || d.fav.length ? btn('dbuild', 'Build my day<small>Targets first, then favorites</small>', k === mt().day && nextStop() ? '' : 'main') : ''}${s.left ? `<p>Left out: ${esc(s.left)}.</p>` : ''}${btn('view', picks ? 'Add or remove runs and lifts' : 'Pick runs and lifts', picks || d.fav.length ? '' : 'main', 'choose')}${D.moved && picks + (D.stops.includes('lunch') ? 1 : 0) - D.done > 1 ? btn('dbest', 'Put them in the best order') : ''}
-    ${D.done || dayAway(k, D) ? `<p>${D.done ? D.done + ' done. ' : ''}Starting ${dayNow(k) == null ? '' : 'now '}from: <b>${esc(dayFrom(k, D).label)}</b></p>` : ''}${D.done ? btn('drestart', 'Start the plan over') : ''}
+    ${dayNow(k) == null ? '' : btn('dfrom', `<small>Starting from</small>${esc(dayFrom(k, D).label)}<small class="change">Tap to change</small>`, 'place')}${k === mt().day ? nextBtn('main') : ''}${picks || d.fav.length ? btn('dbuild', 'Build my day<small>Targets first, then favorites</small>', k === mt().day && nextStop() ? '' : 'main') : ''}${s.left ? `<p>Left out: ${esc(s.left)}.</p>` : ''}${btn('view', picks ? 'Add or remove runs and lifts' : 'Pick runs and lifts', picks || d.fav.length ? '' : 'main', 'choose')}${D.moved && picks + (D.stops.includes('lunch') ? 1 : 0) - D.done > 1 ? btn('dbest', 'Put them in the best order') : ''}
+    ${D.done || dayAway(k, D) ? `<p>${D.done ? D.done + ' done. ' : ''}${dayNow(k) == null ? 'Starting from: ' + esc(dayFrom(k, D).label) : 'Times below start now.'}</p>` : ''}${D.done ? btn('drestart', 'Start the plan over') : ''}
     ${picks || D.done ? legs.map(card).join('') + (spare > 25 ? `<p class="free">About ${spare >= 90 ? Math.floor(spare / 30) / 2 + ' hours' : Math.round(spare / 5) * 5 + ' min'} to spare before 4:00</p>` : '') : '<p>Fits your runs around lunch and gets you home.</p>'}
     <h2>Lunch</h2><select data-lunch aria-label="Where to have lunch"><option value="">No lunch stop</option>${Object.entries(EAT).map(([v, e]) => `<option value="${v}" ${D.stops.includes('lunch') && D.lunch === v ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select>
     ${D.stops.includes('lunch') ? step('Around', clock(D.noon), 'noon', 15) + step('For', D.stay + ' min', 'stay', 15) : ''}
@@ -1575,9 +1575,10 @@ const views = {
   }
 };
 
-function show(view) { if (view) { if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; } s.view = view; } if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); app.querySelector('main')?.insertAdjacentHTML('beforeend', `<p class="ver">${VERSION}</p>`); save(); syncGps(); syncBack(); }
+const placed = () => show(s.toDay ? 'day' : 'to');   // after picking where you are: back to My day if it asked
+function show(view) { if (view) { if (!/^(where|spots|status)$/.test(view)) s.toDay = false; if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; } s.view = view; } if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); app.querySelector('main')?.insertAdjacentHTML('beforeend', `<p class="ver">${VERSION}</p>`); save(); syncGps(); syncBack(); }
 // The phone's back button does what Back does: one history entry per level below the first screen, where it leaves the site
-const up = (v = s.view) => ({ to: null, spots: 'where', choose: 'day', until: 'fun', options: s.laps ? 'fun' : 'to', none: s.none?.brief || s.none?.shut && s.laps ? 'fun' : s.none?.missing || s.none?.shut ? 'pick' : 'to', step: s.route?.steps.length ? 'options' : 'to', status: s.prev || 'to' })[v] ?? (v === 'to' ? null : 'to');
+const up = (v = s.view) => ({ to: null, where: s.toDay ? 'day' : 'to', spots: 'where', choose: 'day', until: 'fun', options: s.laps ? 'fun' : 'to', none: s.none?.brief || s.none?.shut && s.laps ? 'fun' : s.none?.missing || s.none?.shut ? 'pick' : 'to', step: s.route?.steps.length ? 'options' : 'to', status: s.prev || 'to' })[v] ?? (v === 'to' ? null : 'to');
 const depth = () => { let n = 0; for (let v = s.view; (v = up(v)) && n < 6;) n++; return n; };
 let level = 0, moving = 0;
 const at = () => history.state?.d | 0, move = k => { history.go(k); moving = setTimeout(() => { moving = 0; level = at(); syncBack(); }, 600); };
@@ -1623,7 +1624,7 @@ const act = {
   locate: () => { const v = s.view; gnote = ''; locate(f => { spots = GPS.places(f.x, f.y, f.acc).filter((p, i, l) => l.findIndex(q => placeFrom(q).label === placeFrom(p).label) === i); setGps(true); if (s.view !== v) return;
       if (spots.length === 1) return act.spot(0); if (spots.length) return show('spots');
       const m = GPS.nearest(f.x, f.y); gnote = `GPS puts you ${(m / 1609).toFixed(m < 16090 ? 1 : 0)} miles from the nearest run or lift. Pick a place below.`; show('where'); }, e => { gnote = gpsWhy(e); if (s.view === v) show('where'); }); show(); },
-  spot: i => { s.from = placeFrom(spots[i]); s.end = ''; gnote = ''; show('to'); },
+  spot: i => { s.from = placeFrom(spots[i]); s.end = ''; gnote = ''; placed(); },
   update: () => { if (busy) return; const v = s.view; if (v === 'to') return act.locate(); setGps(true); s.msg = '';   // on a sign: go to the step you are on, and follow from there
       locate(f => { if (s.view !== 'step' || !s.route?.steps[s.i]) return; const j = GPS.locate(s.route, s.i, f.x, f.y, f.acc), m = Math.round(GPS.offBy(s.route, f.x, f.y) / 10) * 10, start = s.i ? null : GPS.toStart(s.route, f.x, f.y), away = j < 0 && start === null && m <= GPS.MILE; hold = 0; offHold = away ? Date.now() + 15000 : 0; off = away;
         s.msg = j < 0 ? start !== null ? `${Math.max(10, Math.round(start / 10) * 10)} m to the start` : away ? `${m} m from this route` : 'GPS puts you over a mile away' : j === s.i ? "You're on this step" : 'Moved to your step'; if (j >= 0 && j !== s.i) { s.i = j; s.undo = null; s.auto = false; } show(); },
@@ -1634,7 +1635,8 @@ const act = {
       s.from = placeFrom(p); s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.undo = null; s.auto = false; off = false; follow = GPS.follower(); s.msg = 'New route from ' + s.from.label.replace(/^on /, ''); return show(); }
     show('where'); },
   view: v => show(v), back: v => show(v),
-  from: n => { s.from = s.end ? topOf(n) : { ...baseOf(n), label: 'bottom of ' + nice(n), home: n === 'Eagle Lift' }; s.end = ''; show('to'); }, end: v => { s.end = v; redraw(); }, riding: n => { const far = R.ends(n, 1).includes(s.route?.goal); s.from = far ? { ...topOf(n), label: 'far end of ' + nice(n), nodes: R.ends(n, 0) } : topOf(n); show('to'); }, at: k => { s.from = START[k]; s.end = ''; show('to'); },
+  from: n => { s.from = s.end ? topOf(n) : { ...baseOf(n), label: 'bottom of ' + nice(n), home: n === 'Eagle Lift' }; s.end = ''; placed(); }, end: v => { s.end = v; redraw(); }, riding: n => { const far = R.ends(n, 1).includes(s.route?.goal); s.from = far ? { ...topOf(n), label: 'far end of ' + nice(n), nodes: R.ends(n, 0) } : topOf(n); show('to'); }, at: k => { s.from = START[k]; s.end = ''; placed(); },
+  dfrom: () => { s.toDay = true; show('where'); },
   dday: k => { s.day = k; show(); },
   dset: a => { const [f, by] = a.split('|'), k = dayKey(), D = dayOf(k), [lo, hi] = { at: [510, 840], noon: [630, 870], stay: [15, 120] }[f]; setDay(k, { [f]: Math.min(hi, Math.max(lo, D[f] + +by)), moved: true }); redraw(); },
   dmove: a => { const [i, by] = a.split('|').map(Number), k = dayKey(), st = [...dayOf(k).stops]; [st[i], st[i + by]] = [st[i + by], st[i]]; setDay(k, { stops: st, moved: true }); redraw(); },
