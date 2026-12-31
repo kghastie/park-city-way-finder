@@ -664,6 +664,7 @@ function makeRouter(G, S, extraWalks, known = {}) {
     const plainer = both && ok.filter(r => r.steps.length < fun.steps.length).sort((a, b) => a.steps.length - b.steps.length || a.mins - b.mins)[0];
     if (plainer) out.push({ ...plainer, mode: 'fast', tag: 'Simpler' });
     const third = ok.find(r => r !== quick && r !== fun && r !== plainer && (r !== other || r.steps.some(s => big(s) && !avoid.has(s.key)))); if (third) out.push({ ...third, mode: 'alt', tag: 'Another way' });
+    if (o.block?.size) { const cut = [best(search(starts, { ...o, mode: 'fast', hard: false }), goals), ...route(starts, goals, { ...o, block: null })].filter(r => r && blockLen(r, o) <= 150).sort((a, b) => a.mins - b.mins)[0], m = cut && blockLen(cut, o); if (cut && m > blockLen(out[0], o) && cut.mins + 10 < Math.min(...out.map(r => r.mins))) out.push({ ...cut, mode: 'short', tag: 'Shortcut' }); }   // a short piece of a blocked run that saves over 10 minutes: offered last, never picked by itself
     return out;
   }
   function why(starts, goals, o = {}) {             // no route: what single change would help?
@@ -1223,6 +1224,7 @@ const stampText = () => clock(+STATUS.time.slice(11, 13) * 60 + +STATUS.time.sli
 const topOf = n => ({ label: 'top of ' + nice(n), nodes: R.ends(n, 1), side: sideOf(areaOf(n)) });
 const HOME = { label: 'Home', nodes: R.ends('Eagle Lift', 0), side: 'V', home: true };
 const baseOf = n => ({ label: nice(n) + ' lift', nodes: R.ends(n, 0), ride: n, side: sideOf(areaOf(n)) });
+const eitherEnd = g => g?.ride && /^(Timberline|Flat Iron)$/.test(g.ride) ? { ...g, nodes: [...R.ends(g.ride, 0), ...R.ends(g.ride, 1)] } : g;   // boarded from both ends, so either one is "there"
 const runGoal = n => { const k = R.runKey(n), p = R.spots(k); return p && { label: n, run: k, name: n, nodes: p.top, more: p.part, side: sideOf(STATUS.areas[STATUS.trailInfo[n][0]]) }; };
 const START = { home: { ...HOME, label: 'the condo' }, qv: { label: 'Quicksilver, Mountain Village end', nodes: R.ends(QMV, 0), side: 'V' }, qc: { label: 'Quicksilver, Canyons end', nodes: R.ends(QCV, 0), side: 'C' }, cv: { label: 'Canyons Village', nodes: [...R.ends('Orange Bubble Express', 0), ...R.ends('Red Pine Gondola', 0)], side: 'C' } };
 
@@ -1324,7 +1326,9 @@ const steep = d => d < 12 ? 'gentle' : d < 18 ? 'medium pitch' : d < 25 ? 'steep
 const shape = { Green: '<circle cx="50" cy="50" r="44"/>', Blue: '<rect x="9" y="9" width="82" height="82"/>', Black: '<path d="M50 3 92 50 50 97 8 50z"/>', lift: '<path d="M4 22 96 6v8L54 21v17h26v44H20V38h26V23L4 30zM30 48v18h40V48z" fill-rule="evenodd"/>', walk: '<path d="M10 42h48V20l34 30-34 30V58H10z"/>', end: '<path d="M22 5h9v90h-9zM35 10h52L74 31l13 21H35z"/>' };
 const btn = (act, html, cls = '', arg = '') => `<button class="${cls}" data-act="${act}" data-arg="${esc(arg)}">${html}</button>`;
 const stepName = x => x.name === 'Unnamed connector' ? 'Short unnamed trail' : x.kind === 'lift' ? nice(x.name) : x.name;
-const short = x => stepName(x) + (x.kind === 'lift' && !/Gondola/.test(x.name) ? ' lift' : '') + (x.down ? ' (down)' : '');
+const MID = [...R.ends(QMV, 1), ...R.ends(QCV, 1)], offMid = x => x.kind === 'lift' && MID.includes(x.ns?.at(-1));   // Quicksilver ride that ends at its middle station
+const ride = x => !/Quicksilver/.test(x.key) || !x.ns ? 'Ride it across' : offMid(x) ? 'Get off at the middle station' : (x.keys.length > 1 ? 'Stay on past the middle station, to the ' : 'Ride to the ') + (R.ends(QCV, 0).includes(x.ns.at(-1)) ? 'Canyons end' : 'Mountain Village end');
+const short = x => stepName(x) + (offMid(x) ? ' to the middle station' : '') + (x.kind === 'lift' && !/Gondola/.test(x.name) ? ' lift' : '') + (x.down ? ' (down)' : '');
 const head = back => `<header>${back ? btn('back', 'Back', '', back) : '<span></span>'}${btn('view', isToday() ? 'Status from ' + stampText() : 'OLD status: ' + STATUS.time.slice(5, 10), isToday() ? '' : 'shut', 'status')}</header>` + (testing() ? `<div class="test">${btn('testoff', `TEST: pretending ${testing()}<small>Not real conditions. Tap to turn off.</small>`)}</div>` : '');
 const tight = r => { const now = live(); if (now == null) return ''; const end = s.laps ? r.end : s.goal?.ride, l = [...r.steps.filter(x => x.kind === 'lift'), ...(end ? [{ name: end, t: r.mins, closes: R.closeAt(end), sure: !!STATUS.lifts[end]?.[1] }] : [])].map(x => ({ x, left: x.closes - now - x.t })).sort((a, b) => a.left - b.left)[0]; return l && l.left < 30 ? `${nice(l.x.name)} closes ${l.x.sure ? '' : 'about '}${clock(l.x.closes)}, ${l.left < 1 ? "before you'd get there" : `you'd have ${Math.round(l.left)} min to spare`}` : ''; };
 
@@ -1389,7 +1393,7 @@ try { gpsOn = !!GPS && localStorage.getItem(GKEY) === '1'; } catch {}
 const setGps = on => { gpsOn = on; try { localStorage.setItem(GKEY, on ? '1' : '0'); } catch {} };
 const gpsWhy = e => e.code === 1 ? "Location is blocked for this page. Allow it in the browser's site settings." : 'No GPS reading yet. Try again with a clear view of the sky.';
 const placeFrom = p => p.kind === 'run' ? { label: 'on ' + (p.name === 'Unnamed connector' ? 'a short unnamed trail' : p.name), nodes: p.nodes, side: sideHere(p.name) } : /Quicksilver/.test(p.name) && p.kind === 'base' ? START[p.name === QMV ? 'qv' : 'qc'] :
-  p.kind === 'base' ? { ...baseOf(p.name), nodes: p.nodes, label: p.name === 'Eagle Lift' ? 'the condo' : 'bottom of ' + nice(p.name), home: p.name === 'Eagle Lift' } : { label: (p.kind === 'top' ? 'top of ' : 'riding ') + nice(p.name).replace(/ [MC]V Side/, ''), nodes: p.nodes, side: sideOf(areaOf(p.name)) };
+  /Quicksilver/.test(p.name) && p.kind === 'top' ? { label: 'Quicksilver, middle station', nodes: p.nodes, side: 'V' } : p.kind === 'base' ? { ...baseOf(p.name), nodes: p.nodes, label: p.name === 'Eagle Lift' ? 'the condo' : 'bottom of ' + nice(p.name), home: p.name === 'Eagle Lift' } : { label: (p.kind === 'top' ? 'top of ' : 'riding ') + nice(p.name).replace(/ [MC]V Side/, ''), nodes: p.nodes, side: sideOf(areaOf(p.name)) };
 const sideHere = n => { const t = STATUS.trailInfo[n]; return t ? sideOf(STATUS.areas[t[0]]) : fix && fix.x < 564 ? 'C' : 'V'; };   // unlisted trails: the ridge between the two sides, roughly
 const read = p => { const [x, y] = GPS.toXY(p.coords.latitude, p.coords.longitude); return fix = { x, y, acc: p.coords.accuracy, t: p.timestamp }; };
 function locate(done, fail) {                       // best reading within 8 seconds, sooner if it is a good one
@@ -1470,7 +1474,7 @@ const views = {
       const runs = r.steps.filter(x => x.kind === 'run'), lifts = r.steps.filter(x => x.kind === 'lift').length, rough = runs.filter(x => x.known && !x.groomed).length, extra = runs.filter(x => !x.known && x.len >= 100).length, max = Math.max(0, ...runs.map(x => x.steep));
       const names = r.steps.filter(x => x.kind !== 'walk' && x.name !== 'Unnamed connector').map(short), t = tight(r);
       const why = s.laps ? 'Ends at ' + nice(r.end) : s.routes.length < 2 ? '' : r.tag;
-      return btn('go', `${why ? esc(why) + ', ' : ''}about ${Math.round(r.mins)} min<small>${lifts ? lifts + (lifts > 1 ? ' lifts' : ' lift') : 'No lifts'}${r.steps.some(x => x.down) ? ', one ridden down' : ''}, ${!runs.length ? 'no skiing' : (rough ? rough + ' ungroomed' : extra ? '' : 'all groomed') + (extra ? (rough ? ', ' : '') + extra + ' unlisted trail' + (extra > 1 ? 's' : '') : '') + (max ? `, <span class="nb">${deg(max)} max</span>` : '')}</small><small>${esc(names.join(' → '))}</small>${t ? `<small><b>Tight: ${esc(t)}</b></small>` : ''}${blockedOn(r).length ? `<small><b>No way around ${esc(blockedOn(r).join(' and '))}, which you blocked</b></small>` : ''}`, '', i);
+      return btn('go', `${why ? esc(why) + ', ' : ''}about ${Math.round(r.mins)} min<small>${lifts ? lifts + (lifts > 1 ? ' lifts' : ' lift') : 'No lifts'}${r.steps.some(x => x.down) ? ', one ridden down' : ''}, ${!runs.length ? 'no skiing' : (rough ? rough + ' ungroomed' : extra ? '' : 'all groomed') + (extra ? (rough ? ', ' : '') + extra + ' unlisted trail' + (extra > 1 ? 's' : '') : '') + (max ? `, <span class="nb">${deg(max)} max</span>` : '')}</small><small>${esc(names.join(' → '))}</small>${t ? `<small><b>Tight: ${esc(t)}</b></small>` : ''}${blockedOn(r).length ? `<small><b>${r.tag === 'Shortcut' ? `Uses ${Math.round(r.steps.reduce((v, x) => v + (x.kind === 'run' && tastes().block.has(x.key) ? x.len : 0), 0) / 10) * 10} m of` : 'No way around'} ${esc(blockedOn(r).join(' and '))}, which you blocked</b></small>` : ''}`, '', i);
     }).join('') + '</main>';
   },
   none() {
@@ -1484,7 +1488,7 @@ const views = {
     if (!x && s.goal.run) { const [, rate] = STATUS.trailInfo[s.goal.name]; return head() + `<div class="sign ${rate}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[rate]}</svg><h1>${esc(s.goal.name)}</h1><p>${s.goal.part ? 'You join it partway down.' : "You're there."}</p><p>${rate.toLowerCase()}, ${groomed(s.goal.name)}${pitch(s.goal.name)}</p></div><div class="pair" style="grid-template-columns:1fr">${btn('ski', 'Skiing it, what next?', 'main')}</div>`; }
     if (!x) return head() + `<div class="sign end"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape.end}</svg><h1>${s.goal.home ? 'Home' : esc(s.goal.label)}</h1><p>You're there.</p></div><div class="pair" style="grid-template-columns:1fr">${s.goal.at ? btn('at', 'Riding it, what next?', 'main', s.goal.at) : s.goal.ride ? btn('riding', 'Riding it, what next?', 'main', s.goal.ride) : btn('arrived', 'What next?', 'main')}</div>`;
     const facts = x.kind === 'run' ? [[x.rating.toLowerCase(), x.groomed ? 'groomed' : x.known ? 'not groomed' : "not on the resort's list", x.steep ? `${steep(x.steep)}, ${x.steep}° max` : ''].filter(Boolean).join(', '), x.flat > 120 ? 'Flat stretch: keep your speed' : x.slow ? 'Slow zone' : '', x.guess ? 'Unverified link: follow the signs' : '', tastes().block.has(x.key) ? 'You blocked this one' : ''] :
-      x.kind === 'lift' ? [x.down ? 'Ride it down' : x.across ? 'Ride it across' : 'Ride to the top', `${x.sure ? 'Closes ' : 'Closing time not listed, maybe '}${x.sure ? clock(x.closes) : '3:30'}`] : [`About ${x.len} metres`];
+      x.kind === 'lift' ? [x.down ? 'Ride it down' : x.across ? ride(x) : 'Ride to the top', `${x.sure ? 'Closes ' : 'Closing time not listed, maybe '}${x.sure ? clock(x.closes) : '3:30'}`] : [`About ${x.len} metres`];
     return head('options') + `<div class="sign ${x.kind === 'run' ? x.rating : x.kind}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[x.kind === 'run' ? x.rating : x.kind]}</svg><h1>${esc(stepName(x))}</h1>${facts.filter(Boolean).map(f => `<p>${esc(f).replace(/(\d+)° max/, (_, x) => `<span class="nb">${deg(+x)} max</span>`)}</p>`).join('')}<p class="next">${n ? 'Then ' + esc(short(n)) : 'Then ' + esc(s.goal.home ? 'home' : s.goal.label)}</p></div>
     ${broken() ? `<div class="offr">${btn('detour', esc(broken()) + ' has closed<small>Find a new way</small>', 'shut')}</div>` : off ? `<div class="offr">${btn('reroute', 'You look off the route<small>Find a new way from here</small>', 'main')}</div>` : ''}<div class="under"><span>Step ${s.i + 1} of ${r.steps.length}${gpsOn ? ` <span id="gps">${gnote || leftText()}</span>${s.auto && s.i ? ' ' + btn('unstep', 'Back a step') : ''}` : GPS ? ' ' + btn('follow', 'Follow with GPS') : ''}${s.msg ? '. ' + esc(s.msg) : ''}${s.undo ? ' ' + btn('undo', 'Undo') : ''}</span>${runId(x) ? marks(runId(x)) : ''}</div><div class="pair">${x.kind === 'walk' ? btn('prev', 'Previous') : btn('closed', "It's closed", 'shut')}${btn('next', 'Next', 'main')}</div>`;
   },
@@ -1507,7 +1511,7 @@ function plan(goal, title) {
     if (goal.more && !R.route(s.from.nodes, goal.nodes, o).length && (R.route(s.from.nodes, goal.more, o).length || R.here(s.from.nodes, goal.more, o) !== null)) return plan({ ...goal, nodes: goal.more, more: null, part: true }, title);
   }
   s.goal = goal; s.title = title; s.laps = false; s.undo = null; s.msg = '';
-  if (s.from.nodes.some(n => goal.nodes.includes(n))) { s.route = { steps: [] }; s.i = 0; return show('step'); }
+  if (s.from.nodes.some(n => goal.nodes.includes(n))) { s.route = { steps: [], goal: s.from.nodes.find(n => goal.nodes.includes(n)) }; s.i = 0; return show('step'); }
   s.routes = R.route(s.from.nodes, goal.nodes, opts());
   if (s.routes.length) return show('options');
   s.none = R.why(s.from.nodes, goal.nodes, opts()); show('none');
@@ -1522,7 +1526,7 @@ const act = {
     s.from = { ...s.from, label: 'where ' + stepName(x) + ' starts', nodes: [x.at], home: false }; const r = R.route([x.at], s.goal.nodes, o), same = r.find(y => y.mode === s.route.mode) || r[0]; s.undo = null;
     if (!same) { s.none = R.why([x.at], s.goal.nodes, o); return show('none'); }
     s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.auto = false; s.msg = 'New route'; show('step'); },
-  locate: () => { gnote = ''; locate(f => { spots = GPS.places(f.x, f.y, f.acc); setGps(true); if (s.view !== 'where') return;
+  locate: () => { gnote = ''; locate(f => { spots = GPS.places(f.x, f.y, f.acc).filter((p, i, l) => l.findIndex(q => placeFrom(q).label === placeFrom(p).label) === i); setGps(true); if (s.view !== 'where') return;
       if (spots.length === 1) return act.spot(0); if (spots.length) return show('spots');
       const m = GPS.nearest(f.x, f.y); gnote = m > 2000 ? "You're not on the mountain yet. Pick a place below." : `Nothing I know within reach, the nearest run or lift is ${Math.round(m / 10) * 10} m away. Pick a place below.`; show(); }, e => { gnote = gpsWhy(e); if (s.view === 'where') show(); }); show(); },
   spot: i => { s.from = placeFrom(spots[i]); s.end = ''; gnote = ''; show('to'); },
@@ -1532,7 +1536,7 @@ const act = {
       s.from = placeFrom(p); s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.undo = null; s.auto = false; off = false; follow = GPS.follower(); s.msg = 'New route from ' + s.from.label.replace(/^on /, ''); return show(); }
     show('where'); },
   view: v => show(v), back: v => show(v),
-  from: n => { s.from = s.end ? topOf(n) : { ...baseOf(n), label: 'bottom of ' + nice(n), home: n === 'Eagle Lift' }; s.end = ''; show('to'); }, end: v => { s.end = v; redraw(); }, riding: n => { s.from = topOf(n); show('to'); }, at: k => { s.from = START[k]; s.end = ''; show('to'); },
+  from: n => { s.from = s.end ? topOf(n) : { ...baseOf(n), label: 'bottom of ' + nice(n), home: n === 'Eagle Lift' }; s.end = ''; show('to'); }, end: v => { s.end = v; redraw(); }, riding: n => { const far = R.ends(n, 1).includes(s.route?.goal); s.from = far ? { ...topOf(n), label: 'far end of ' + nice(n), nodes: R.ends(n, 0) } : topOf(n); show('to'); }, at: k => { s.from = START[k]; s.end = ''; show('to'); },
   dday: k => { s.day = k; show(); },
   dset: a => { const [f, by] = a.split('|'), k = dayKey(), D = dayOf(k), [lo, hi] = { at: [510, 840], noon: [630, 870], stay: [15, 120] }[f]; setDay(k, { [f]: Math.min(hi, Math.max(lo, D[f] + +by)), moved: true }); redraw(); },
   dmove: a => { const [i, by] = a.split('|').map(Number), k = dayKey(), st = [...dayOf(k).stops]; [st[i], st[i + by]] = [st[i + by], st[i]]; setDay(k, { stops: st, moved: true }); redraw(); },
@@ -1546,9 +1550,9 @@ const act = {
     if (i >= 0) setDay(k, { stops: D.stops.filter(x => x !== id), done: D.done - (i < D.done ? 1 : 0) }); else if (D.stops.filter(x => x !== 'lunch').length >= DAYLEN) s.full = true;
     else { const E = { ...D, stops: [...D.stops, id] }; setDay(k, { stops: bestOrder(E, dayOpts(k), ...dayStart(k, E)) }); } redraw(); },
   mk: a => { const i = a.indexOf('|'), k = a.slice(0, i), id = a.slice(i + 1), to = k === 'fav' ? d.fav.includes(id) ? '' : 'fav' : d.skip.includes(id) ? 'block' : d.block.includes(id) ? '' : 'skip'; for (const l of ['fav', 'skip', 'block']) d[l] = d[l].filter(x => x !== id); if (to) d[to].push(id); saveDay(); redraw(); },
-  dnext: () => { const k = mt().day, D = dayOf(k), id = nextStop(), g = goalOf(id, D); if (s.view === 'day') s.from = D.done && D.pos ? D.pos : START.home; if (!g) { s.none = { missing: nameOf(id, D) }; return show('none'); } plan(g, 'To ' + nameOf(id, D).replace('Lunch: ', '')); },
+  dnext: () => { const k = mt().day, D = dayOf(k), id = nextStop(), g = eitherEnd(goalOf(id, D)); if (s.view === 'day') s.from = D.done && D.pos ? D.pos : START.home; if (!g) { s.none = { missing: nameOf(id, D) }; return show('none'); } plan(g, 'To ' + nameOf(id, D).replace('Lunch: ', '')); },
   arrived: () => { s.from = s.goal.home ? START.home : { ...s.goal, side: s.goal.side }; show('to'); },
-  home: () => plan(HOME, 'Way home'), lift: n => plan(baseOf(n), 'To ' + nice(n)),
+  home: () => plan(HOME, 'Way home'), lift: n => plan(eitherEnd(baseOf(n)), 'To ' + nice(n)),
   run: n => { const g = runGoal(n); if (g) return plan(g, 'To ' + n); s.none = { missing: n }; show('none'); },
   gondola: () => { const v = s.from.side === 'V', n = v ? QMV : QCV; plan({ label: 'Quicksilver Gondola', nodes: R.ends(n, 0), ride: n, at: v ? 'qc' : 'qv', side: s.from.side }, 'To Quicksilver'); },
   ski: () => { s.from = { label: 'bottom of ' + s.goal.name, nodes: [R.bottom(s.route.goal, opts())], side: s.goal.side }; show('to'); },
