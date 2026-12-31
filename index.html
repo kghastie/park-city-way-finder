@@ -51,6 +51,7 @@ input{font:500 20px/1.2 Overpass,"Arial Narrow",Arial,sans-serif;width:100%;min-
 .offr{padding:8px 16px 0;display:grid}.under{display:flex;gap:8px;align-items:center;padding:8px 16px 0}.under span{flex:1}.under>button{flex:none;width:58px;min-height:52px}.star{width:32px;height:32px;display:block;margin:auto}.list{display:flex;flex-direction:column;gap:12px}
 .stop{background:var(--soft);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}.stop b{font-size:21px;font-weight:700;overflow-wrap:break-word}.stop .when{font-weight:900;margin-right:10px}.stop small{display:block;font-size:16px;color:var(--dim)}.stop .note{margin-top:8px}
 .nudge{display:flex;gap:8px}.nudge button{min-height:52px;font-size:17px;text-align:center;background:var(--bg)}.row .nudge button{min-width:64px;font-size:26px;background:var(--soft)}.stop .nudge button{flex:1}.free{font-weight:700;color:var(--dim)}
+.ver{margin-top:auto;padding-top:16px;font-size:14px;color:var(--dim);text-align:center}
 [hidden]{display:none!important}#browse,#found{display:flex;flex-direction:column;gap:12px}
 </style></head><body><div id="app"></div>
 <script>
@@ -1155,6 +1156,7 @@ const SHAPES={"runs":[[[-2308,3031,-2301,3015],[-2308,3031,-2301,3015]],
 // Where am I, and which step of the route am I on. Pure functions over GRAPH + SHAPES; no page code here.
 // Only in the GitHub Pages build: Claude artifact pages are not allowed to read the location.
 function makeGps(G, SH, R) {
+  const MILE = 1609, START = 600;                   // farther than a mile from everything: the reading is wrong or you are not here. START: still on the way to the first step
   const toXY = (lat, lon) => [(lon + 111.55) * 84400, (lat - 40.65) * 111050];   // same flat grid as GraphBuilder.cs
   const line = a => { const p = []; let s = 0; for (let i = 0; i < a.length; i += 2) { if (i) s += Math.hypot(a[i] - a[i - 2], a[i + 1] - a[i - 1]); p.push([a[i], a[i + 1], s]); } return p; };
   const len = l => l[l.length - 1][2];
@@ -1181,7 +1183,14 @@ function makeGps(G, SH, R) {
     const on = runs.map(u => ({ u, c: near(u.l, x, y) })).filter(v => v.c.d < 25 + slack && v.c.s < len(v.u.l) - 5).sort((a, b) => a.c.d - b.c.d);
     for (const { u, c } of on) { if (c.d > on[0].c.d + 20 || seen.has(u.r.key) || (u.r.label === 'Unnamed connector' && out.some(p => p.kind !== 'riding'))) continue; seen.add(u.r.key);
       const k = u.at.findIndex(s => s >= c.s - 3); out.push({ kind: 'run', name: u.r.label, rating: u.r.r, nodes: [u.r.first + (k < 0 ? u.at.length - 1 : k)], d: c.d }); }
-    return out.sort((a, b) => a.d - b.d).slice(0, 5);
+    return out.length ? out.sort((a, b) => a.d - b.d).slice(0, 5) : around(x, y);
+  }
+  function around(x, y) {                           // nothing right here (the condo, between trails): the closest lifts to walk to and runs, within a mile
+    const out = lifts.map(u => ({ kind: 'base', name: u.n, nodes: [R.liftNode(u.q, 0)], d: Math.hypot(u.l[0][0] - x, u.l[0][1] - y), far: true })), seen = new Set();
+    for (const { u, c } of runs.map(u => ({ u, c: near(u.l, x, y) })).sort((a, b) => a.c.d - b.c.d)) { if (seen.has(u.r.key) || u.r.label === 'Unnamed connector' || c.s >= len(u.l) - 5) continue; seen.add(u.r.key);
+      const k = u.at.findIndex(s => s >= c.s - 3); out.push({ kind: 'run', name: u.r.label, rating: u.r.r, nodes: [u.r.first + (k < 0 ? u.at.length - 1 : k)], d: c.d, far: true }); }
+    const rank = p => p.kind === 'run' ? p.d * 2 : p.d;   // you can walk to a lift; a run is often uphill
+    return out.filter(p => p.d <= MILE).sort((a, b) => rank(a) - rank(b)).slice(0, 6);
   }
   const nearest = (x, y) => Math.min(...runs.map(u => near(u.l, x, y).d), ...lifts.map(u => near(u.l, x, y).d));
 
@@ -1203,6 +1212,9 @@ function makeGps(G, SH, R) {
     return b >= 0 && at[b].left < 35 ? b + 1 : b;
   }
 
+  const offBy = (route, x, y) => Math.min(...lines(route).filter(Boolean).map(l => near(l, x, y).d));   // metres from the route
+  const toStart = (route, x, y) => { const l = lines(route)[0], d = l ? Math.hypot(l[0][0] - x, l[0][1] - y) : Infinity; return d < START ? d : null; };
+
   // Feed it one reading at a time. It moves on only when several readings in a row agree.
   function follower() {
     let want = -1, seen = 0, lost = 0, since = 0;
@@ -1214,14 +1226,14 @@ function makeGps(G, SH, R) {
       else { let b = i ? at[i - 1] : null;   // still on the step just finished: a later lap of the same run must not win
         for (let j = i + 1; j < at.length; j++) if (at[j] && at[j].d < 30 && at[j].d + 25 < (cur ? cur.d : 1e9) && (!b || at[j].d + 8 < b.d)) { b = at[j]; go = j; } }
       if (go === want) seen++; else { want = go; seen = 1; }
-      const far = Math.min(...at.filter(Boolean).map(a => a.d)) > 100 + acc;
+      const gone = Math.min(...at.filter(Boolean).map(a => a.d)), far = gone > 100 + acc && gone <= MILE && !(i === 0 && toStart(route, x, y) !== null);
       if (!far) lost = 0; else if (!lost++) since = t;
       const off = lost >= 5 && t - since >= 12000;
       if (go !== i && seen >= (go === i + 1 ? 2 : 4)) { want = -1; seen = 0; return { i: go, left: at[go] ? at[go].left : null, off: false }; }
       return { i, left: cur && cur.d < 80 ? cur.left : null, off };
     };
   }
-  return { toXY, places, nearest, follower, locate, lines };
+  return { toXY, places, nearest, follower, locate, offBy, toStart, MILE, lines };
 }
 
 // Newer lift, run and grooming status than the one built into the page. Only in the GitHub Pages build.
@@ -1245,7 +1257,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 15, Dec 31, 2026, 1:30 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1484,7 +1496,7 @@ const views = {
     ${btn('at', 'At the condo', '', 'home')}<div class="grid">${LIFTS.map(n => liftCell(n, o, 'from')).join('')}${quick(o, 'from')}${btn('at', 'Canyons Village base', '', 'cv')}</div></div></main>`;
   },
   spots() {
-    return head('where') + `<main><h1>Which one?</h1>${spots.map((p, i) => btn('spot', (p.kind === 'run' && shape[p.rating] ? mark(p.rating) : '') + esc(placeFrom(p).label.replace(/^./, c => c.toUpperCase())), '', i)).join('')}</main>`;
+    return head('where') + `<main><h1>Which one?</h1>${spots.map((p, i) => btn('spot', (p.kind === 'run' && shape[p.rating] ? mark(p.rating) : '') + esc(placeFrom(p).label.replace(/^./, c => c.toUpperCase())) + (p.far ? `<small>${Math.round(p.d / 10) * 10} m away</small>` : ''), '', i)).join('')}</main>`;
   },
   runs() {
     const f = F('runs'), o = opts(), aims = dayOf(dayKey()).stops.filter(x => x !== 'lunch' && known(x) && aimed(x)), rest = l => l.filter(x => known(x) && !aims.includes(x)), group = (h, l) => l.length ? `<h2>${h}</h2>` + l.map(markCell).join('') : ''; let hidden = 0;
@@ -1541,7 +1553,7 @@ const views = {
     const w = s.none, names = [...new Set((w.fix || []).map(k => /Quicksilver/.test(k) ? 'Quicksilver Gondola' : k))];
     if (w.missing) return head('pick') + `<main><h1>${esc(w.missing)}</h1><p>The resort lists this run, but it isn't on the map I use, so I can't route to it. Try a nearby run or lift.</p></main>`;
     if (w.brief) return head('fun') + `<main><h1>Not enough time</h1>` + (w.need ? `<p>Getting to ${esc(s.goal.label)} takes about ${Math.round(w.need * PAD)} min.</p>${btn('direct', 'Show the way', 'main')}` : '<p>No good skiing fits from here.</p>') + '</main>';
-    if (w.shut) return head('pick') + `<main><h1>${esc(nice(names[0]))} is closed</h1><p>That's from the ${stampText()} status or your own marks. If you can see it's open now:</p>${btn('reopen', esc(nice(names[0])) + ' is open', 'main')}</main>`;
+    if (w.shut) return head(s.laps ? 'fun' : 'pick') + `<main><h1>${esc(nice(names[0]))} is closed</h1><p>That's from the ${stampText()} status or your own marks. If you can see it's open now:</p>${btn('reopen', esc(nice(names[0])) + ' is open', 'main')}</main>`;
     return head('to') + `<main><h1>${w.late ? 'Too late for that one' : 'No open way there'}</h1>` + (w.late ? `<p>A lift on the way closes before you'd reach it. Take a bus or a ride, or ask lift staff.</p>` : names.length ? `<p>It needs ${esc(names.map(nice).join(' and '))}, listed as not running at ${stampText()}. If you can see it's open now:</p>${btn('reopen', esc(names.map(nice).join(' and ')) + (names.length > 1 ? ' are open' : ' is open'), 'main')}<p>Otherwise it's a bus or a ride.</p>` : `<p>${s.goal?.run ? 'My map data doesn\'t show how to get onto this run. Try a nearby lift, then follow the signs.' : 'I can\'t find any connection on the map.'}</p>`) + (s.undo ? btn('undo', 'Undo that closure') : '') + '</main>';
   },
   step() {
@@ -1560,7 +1572,16 @@ const views = {
   }
 };
 
-function show(view) { if (view) { if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; } s.view = view; } if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); save(); syncGps(); }
+function show(view) { if (view) { if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; } s.view = view; } if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); app.querySelector('main')?.insertAdjacentHTML('beforeend', `<p class="ver">${VERSION}</p>`); save(); syncGps(); syncBack(); }
+// The phone's back button does what Back does: one history entry per level below the first screen, where it leaves the site
+const up = (v = s.view) => ({ to: null, spots: 'where', choose: 'day', until: 'fun', options: s.laps ? 'fun' : 'to', none: s.none?.brief || s.none?.shut && s.laps ? 'fun' : s.none?.missing || s.none?.shut ? 'pick' : 'to', step: s.route?.steps.length ? 'options' : 'to', status: s.prev || 'to' })[v] ?? (v === 'to' ? null : 'to');
+const depth = () => { let n = 0; for (let v = s.view; (v = up(v)) && n < 6;) n++; return n; };
+let level = 0, moving = 0;
+const at = () => history.state?.d | 0, move = k => { history.go(k); moving = setTimeout(() => { moving = 0; level = at(); syncBack(); }, 600); };
+function syncBack() { if (!LIVE || moving) return; const n = depth(); while (level < n) history.pushState({ d: ++level }, ''); if (level > n) { const k = n - level; level = n; move(k); } }
+if (LIVE) { level = at(); addEventListener('popstate', () => { if (moving) { clearTimeout(moving); moving = 0; level = at(); return syncBack(); }
+  const n = at(); if (n > level) return move(level - n);   // nothing to go forward to
+  let v = s.view; for (; level > n && up(v); level--) v = up(v); level = n; show(v); scrollTo(0, 0); }); }
 const pair = k => /Quicksilver/.test(k) ? [QMV, QCV] : [k];
 const setOpen = (k, open) => { for (const x of pair(k)) { s.shut = s.shut.filter(y => y !== x); s.opened = s.opened.filter(y => y !== x); (open ? s.opened : s.shut).push(x); } };
 function plan(goal, title) {
@@ -1598,10 +1619,11 @@ const act = {
     s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.auto = false; s.msg = 'New route'; show('step'); },
   locate: () => { const v = s.view; gnote = ''; locate(f => { spots = GPS.places(f.x, f.y, f.acc).filter((p, i, l) => l.findIndex(q => placeFrom(q).label === placeFrom(p).label) === i); setGps(true); if (s.view !== v) return;
       if (spots.length === 1) return act.spot(0); if (spots.length) return show('spots');
-      const m = GPS.nearest(f.x, f.y); gnote = m > 2000 ? "You're not on the mountain yet. Pick a place below." : `Nothing I know within reach, the nearest run or lift is ${Math.round(m / 10) * 10} m away. Pick a place below.`; show('where'); }, e => { gnote = gpsWhy(e); if (s.view === v) show('where'); }); show(); },
+      const m = GPS.nearest(f.x, f.y); gnote = `GPS puts you ${(m / 1609).toFixed(m < 16090 ? 1 : 0)} miles from the nearest run or lift. Pick a place below.`; show('where'); }, e => { gnote = gpsWhy(e); if (s.view === v) show('where'); }); show(); },
   spot: i => { s.from = placeFrom(spots[i]); s.end = ''; gnote = ''; show('to'); },
   update: () => { if (busy) return; const v = s.view; if (v === 'to') return act.locate(); setGps(true); s.msg = '';   // on a sign: go to the step you are on, and follow from there
-      locate(f => { if (s.view !== 'step' || !s.route?.steps[s.i]) return; const j = GPS.locate(s.route, s.i, f.x, f.y, f.acc); hold = 0; offHold = j < 0 ? Date.now() + 15000 : 0; off = j < 0; s.msg = j < 0 ? '' : j === s.i ? "You're on this step" : 'Moved to your step'; if (j >= 0 && j !== s.i) { s.i = j; s.undo = null; s.auto = false; } show(); },
+      locate(f => { if (s.view !== 'step' || !s.route?.steps[s.i]) return; const j = GPS.locate(s.route, s.i, f.x, f.y, f.acc), m = Math.round(GPS.offBy(s.route, f.x, f.y) / 10) * 10, start = s.i ? null : GPS.toStart(s.route, f.x, f.y), away = j < 0 && start === null && m <= GPS.MILE; hold = 0; offHold = away ? Date.now() + 15000 : 0; off = away;
+        s.msg = j < 0 ? start !== null ? `${Math.max(10, Math.round(start / 10) * 10)} m to the start` : away ? `${m} m from this route` : 'GPS puts you over a mile away' : j === s.i ? "You're on this step" : 'Moved to your step'; if (j >= 0 && j !== s.i) { s.i = j; s.undo = null; s.auto = false; } show(); },
         e => { if (e.code === 1) setGps(false); if (s.view === 'step') { s.msg = gpsWhy(e); show(); } }); show(); },
   unstep: () => { hold = Date.now() + 60000; s.auto = false; act.prev(); },
   reroute: () => { offHold = 0; for (const p of fix ? GPS.places(fix.x, fix.y, fix.acc) : []) { if (again(p.nodes, opts(), 'New route from ' + placeFrom(p).label.replace(/^on /, ''))) { s.from = placeFrom(p); s.undo = null; off = false; if (follow) follow = GPS.follower(); return show(); }
