@@ -1257,7 +1257,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const VERSION = 'Version 15, Dec 31, 2026, 1:30 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 16, Dec 31, 2026, 8:17 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1370,7 +1370,10 @@ function buildDay(k) {                            // targets and lunch first, th
   }
   setDay(k, now.E); s.left = left.join(', ');
 }
-const dayStart = (k, D) => { const now = k === mt().day ? live() : null; return [D.done && D.pos ? D.pos.nodes : HOME.nodes, now == null ? D.at : D.done ? now : Math.max(now, D.at)]; };
+// On the day, plan from the place on the first screen, however you got there. Otherwise from the last stop done, or the condo.
+const dayNow = k => k === mt().day ? live() : null, dayFrom = (k, D) => dayNow(k) != null && s.from ? s.from : D.done && D.pos ? D.pos : START.home;
+const dayAway = (k, D) => D.done > 0 || !dayFrom(k, D).home;
+const dayStart = (k, D) => { const now = dayNow(k); return [dayFrom(k, D).nodes, now == null ? D.at : dayAway(k, D) ? now : Math.max(now, D.at)]; };
 const STAR = on => `<svg class="star" viewBox="0 0 100 100" fill="${on ? '#f5a300' : 'none'}" stroke="${on ? '#f5a300' : 'currentColor'}" stroke-width="8" stroke-linejoin="round" aria-hidden="true"><path d="M50 8 62 38 94 40 69 60 78 92 50 74 22 92 31 60 6 40 38 38z"/></svg>`;
 const BAN = on => `<svg class="star" viewBox="0 0 100 100" fill="none" stroke="${on ? '#e58a00' : 'currentColor'}" stroke-width="${on ? 15 : 8}" aria-hidden="true"><circle cx="50" cy="50" r="38"/><path d="M24 24 76 76"/></svg>`;
 const STOP = '<svg class="star" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#d8342e"/><path d="M22 41h56v18H22z" fill="#fff"/></svg>';
@@ -1529,11 +1532,11 @@ const views = {
     const spare = last.arr ? 960 - last.arr : 0, days = dates();
     return head('to') + `<main><h1>My day</h1><div class="seg">${days.map(x => `<button data-act="dday" data-arg="${x}" aria-pressed="${x === k}" class="${x === k ? 'on' : ''}">${dayName(x)}</button>`).join('')}</div>
     ${k === mt().day ? nextBtn('main') : ''}${picks || d.fav.length ? btn('dbuild', 'Build my day<small>Targets first, then favorites</small>', k === mt().day && nextStop() ? '' : 'main') : ''}${s.left ? `<p>Left out: ${esc(s.left)}.</p>` : ''}${btn('view', picks ? 'Add or remove runs and lifts' : 'Pick runs and lifts', picks || d.fav.length ? '' : 'main', 'choose')}${D.moved && picks + (D.stops.includes('lunch') ? 1 : 0) - D.done > 1 ? btn('dbest', 'Put them in the best order') : ''}
-    ${D.done ? `<p>${D.done} done. Times below run from where the last one left you.</p>${btn('drestart', 'Start the plan over')}` : ''}
+    ${D.done || dayAway(k, D) ? `<p>${D.done ? D.done + ' done. ' : ''}Starting ${dayNow(k) == null ? '' : 'now '}from: <b>${esc(dayFrom(k, D).label)}</b></p>` : ''}${D.done ? btn('drestart', 'Start the plan over') : ''}
     ${picks || D.done ? legs.map(card).join('') + (spare > 25 ? `<p class="free">About ${spare >= 90 ? Math.floor(spare / 30) / 2 + ' hours' : Math.round(spare / 5) * 5 + ' min'} to spare before 4:00</p>` : '') : '<p>Fits your runs around lunch and gets you home.</p>'}
     <h2>Lunch</h2><select data-lunch aria-label="Where to have lunch"><option value="">No lunch stop</option>${Object.entries(EAT).map(([v, e]) => `<option value="${v}" ${D.stops.includes('lunch') && D.lunch === v ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select>
     ${D.stops.includes('lunch') ? step('Around', clock(D.noon), 'noon', 15) + step('For', D.stay + ' min', 'stay', 15) : ''}
-    <h2>Start</h2>${step('Leave the condo', clock(D.at), 'at', 15)}
+    ${dayAway(k, D) ? '' : '<h2>Start</h2>' + step('Leave the condo', clock(D.at), 'at', 15)}
     <p>${guessing(k) ? `Runs and lift lines are from ${stampText()} on ${STATUS.time.slice(5, 10)}. Lifts on hold then are assumed to be running.` : `Uses the ${stampText()} status.`} Times are estimates with a quarter extra for stops. Check that the lodge is open. Favorites and plans stay on this phone.</p></main>`;
   },
   choose() {
@@ -1645,7 +1648,7 @@ const act = {
     if (i >= 0) setDay(k, { stops: D.stops.filter(x => x !== id), done: D.done - (i < D.done ? 1 : 0) }); else if (D.stops.filter(x => x !== 'lunch').length >= DAYLEN) s.full = true;
     else { const E = { ...D, stops: [...D.stops, id] }; setDay(k, { stops: bestOrder(E, dayOpts(k), ...dayStart(k, E)) }); } redraw(); },
   mk: a => { const i = a.indexOf('|'), k = a.slice(0, i), id = a.slice(i + 1), to = k === 'fav' ? d.fav.includes(id) ? '' : 'fav' : d.skip.includes(id) ? 'block' : d.block.includes(id) ? '' : 'skip'; for (const l of ['fav', 'skip', 'block']) d[l] = d[l].filter(x => x !== id); if (to) d[to].push(id); saveDay(); redraw(); },
-  dnext: () => { const k = mt().day, D = dayOf(k), id = nextStop(), g = eitherEnd(goalOf(id, D)); if (s.view === 'day') s.from = D.done && D.pos ? D.pos : START.home; if (!g) { s.none = { missing: nameOf(id, D) }; return show('none'); } plan(g, 'To ' + nameOf(id, D).replace('Lunch: ', '')); },
+  dnext: () => { const k = mt().day, D = dayOf(k), id = nextStop(), g = eitherEnd(goalOf(id, D)); if (s.view === 'day') s.from = dayFrom(k, D); if (!g) { s.none = { missing: nameOf(id, D) }; return show('none'); } plan(g, 'To ' + nameOf(id, D).replace('Lunch: ', '')); },
   arrived: () => { s.from = s.goal.home ? START.home : { ...s.goal, side: s.goal.side }; show('to'); },
   home: () => endHere(HOME) || plan(HOME, 'Way home'), lift: n => endHere(eitherEnd(baseOf(n))) || plan(eitherEnd(baseOf(n)), 'To ' + nice(n)),
   run: n => { const g = runGoal(n); if (g) return endHere(g) || plan(g, 'To ' + n); s.none = { missing: n }; show('none'); },
