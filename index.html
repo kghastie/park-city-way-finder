@@ -52,6 +52,9 @@ input{font:500 20px/1.2 Overpass,"Arial Narrow",Arial,sans-serif;width:100%;min-
 .stop{background:var(--soft);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}.stop b{font-size:21px;font-weight:700;overflow-wrap:break-word}.stop .dest{margin:0}.stop small+.dest{margin-top:8px}.stop .when{font-weight:900;margin-right:10px}.stop small{display:block;font-size:16px;color:var(--dim)}.stop .note{margin-top:8px}
 .nudge{display:flex;gap:8px}.nudge button{min-height:52px;font-size:17px;text-align:center;background:var(--bg)}.row .nudge button{min-width:64px;font-size:26px;background:var(--soft)}.stop .nudge button{flex:1}.free{font-weight:700;color:var(--dim)}
 .ver{margin-top:auto;padding-top:16px;font-size:14px;color:var(--dim);text-align:center}
+.mapv{height:100vh;height:100dvh;display:flex;flex-direction:column}.cv{position:relative;flex:1;min-height:0}.cv canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}.zoom{position:absolute;right:10px;top:10px;display:grid;gap:8px}.zoom button{width:56px;min-height:56px;padding:0;font-size:30px;text-align:center;background:#fff;color:#111416;box-shadow:0 1px 4px #0006}
+.mapv>.seg{padding:0 16px 8px}.sheet{max-height:46vh;max-height:46dvh;overflow:auto;padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px}.low{max-height:34vh;max-height:34dvh}.sheet h1{font-size:26px;margin:0}.sheet h2{margin:4px 0 0;font-size:16px}.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{min-height:48px;padding:6px 10px;font-size:17px}.chips .on{background:#ffe600;color:#111}.sheet .acts{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-columns:54px;grid-auto-flow:column;gap:6px}.acts button:not(:first-child){padding:0}.top{display:flex;gap:10px;align-items:start}.top>div{flex:1}.top button{min-height:48px;font-size:17px;padding:6px 14px}
+.withmap{display:grid;grid-template-columns:minmax(0,1fr) 62px;gap:6px}.mapb{padding:0;font-size:16px;text-align:center}.mapb svg{width:30px;height:30px;display:block;margin:0 auto 2px}.under>.mapb svg{width:22px;height:22px;margin-bottom:0}button.plain{width:100%}
 [hidden]{display:none!important}#browse,#found{display:flex;flex-direction:column;gap:12px}
 </style></head><body><div id="app"></div>
 <script>
@@ -630,7 +633,7 @@ function makeRouter(G, S, extraWalks, known = {}) {
     for (const p of [...path].reverse()) { const c = search([p], { ...o, now: null, mode: 'fast' }).cost; if (G.lifts.some((l, q) => isFinite(c[E(q, 0)]))) return p; }
     return n;
   }
-  function rest(n, o) { const end = bottom(n, o); let mins = 0, len = 0, flat = 0, x = n; for (let i = 0; x !== end && nextOn.has(x) && i < 500; i++) { const y = nextOn.get(x), e = adj[x].find(e => e.to === y && e.run); if (e) { mins += (e.len - e.flat) / 420 + e.flat / 110; len += e.len; flat += e.flat; } x = y; } return { end, mins, len, flat }; }   // skiing the run out from n
+  function rest(n, o) { const end = bottom(n, o); let mins = 0, len = 0, flat = 0, x = n; const ns = []; for (let i = 0; x !== end && nextOn.has(x) && i < 500; i++) { const y = nextOn.get(x), e = adj[x].find(e => e.to === y && e.run); if (e) { mins += (e.len - e.flat) / 420 + e.flat / 110; len += e.len; flat += e.flat; ns.push(x, y); } x = y; } return { end, mins, len, flat, ns }; }   // skiing the run out from n
   const reachAny = (starts, sets, o = {}) => { const res = search(starts, { ...o, mode: 'nice', hard: true }), out = sets.map(g => best(res, g)); if (!o.block?.size || out.every(Boolean)) return out; const soft = search(starts, { ...o, mode: 'nice', block: null }); return out.map((r, i) => r || best(soft, sets[i])); };   // one search, many goals
   function reach(starts, sets, o = {}) {            // the same, but gets off at Quicksilver's middle station when that is quicker, as route() does
     const alt = {}, via = k => alt[k] ??= search(starts, { ...o, mode: 'nice', hard: true, shut: new Set([...(o.shut || []), k]) });
@@ -652,9 +655,9 @@ function makeRouter(G, S, extraWalks, known = {}) {
       const a = best(first, p.top); if (!a) continue;
       const x = rest(a.goal, o), run = node[a.goal]; if (!isFinite(search([a.goal], { ...o, mode: 'nice', now: null }).cost[x.end])) continue;
       const b = best(search([x.end], { ...o, now: o.now == null ? o.now : o.now + a.mins + x.mins, mode: 'nice' }), goals); if (!b) continue;
-      const st = trail(run), self = { kind: 'run', key, keys: [key], name: run.label, slow: SLOW.has(key), at: a.goal, rating: run.r, groomed: !!(st & 2), known: st !== undefined, len: x.len, flat: x.flat, steep: run.steep };
+      const st = trail(run), self = { kind: 'run', key, keys: [key], name: run.label, slow: SLOW.has(key), at: a.goal, ns: x.ns, rating: run.r, groomed: !!(st & 2), known: st !== undefined, len: x.len, flat: x.flat, steep: run.steep };
       if (run.r === 'Black' && !o.rough && !(self.groomed && run.steep <= MAX_BLACK) || !runOpen(run, o)) continue;
-      const steps = []; for (const s of [...a.steps, self, ...b.steps.map(s => s.kind === 'lift' ? { ...s, t: s.t + a.mins + x.mins } : s)]) { const l = steps[steps.length - 1]; if (l?.kind === 'run' && l.key === s.key) steps[steps.length - 1] = { ...l, len: l.len + s.len, flat: l.flat + s.flat, steep: Math.max(l.steep, s.steep) }; else steps.push(s); }
+      const steps = []; for (const s of [...a.steps, self, ...b.steps.map(s => s.kind === 'lift' ? { ...s, t: s.t + a.mins + x.mins } : s)]) { const l = steps[steps.length - 1]; if (l?.kind === 'run' && l.key === s.key) steps[steps.length - 1] = { ...l, ns: [...l.ns, ...s.ns], len: l.len + s.len, flat: l.flat + s.flat, steep: Math.max(l.steep, s.steep) }; else steps.push(s); }
       const lifts = steps.filter(s => s.kind === 'lift').map(s => s.key); if (new Set(lifts).size < lifts.length) continue;   // no riding the same lift twice
       out.push({ steps, mins: a.mins + x.mins + b.mins, cost: a.cost + b.cost, goal: b.goal }); }
     return out;
@@ -1238,6 +1241,83 @@ function makeGps(G, SH, R) {
   return { toXY, places, nearest, follower, locate, offBy, toStart, MILE, lines };
 }
 
+// The map inside the app. Draws on a canvas; the page around it lives in app.html. Only in the GitHub Pages build, which has the shapes.
+function makeMap(G, SH, R, known, lines) {
+  const COL = { Green: '#12813f', Blue: '#1c6dd0', Black: '#16191b' }, LIFT = '#b5382c', WALK = '#6a4b1f', GREY = '#aab5bb', IN = '#f59b00', OUT = '#c026b8';
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], liftKey = n => 'l:' + (/Quicksilver/.test(n) ? 'Quicksilver' : n);
+  // turned like the resort's own trail map: uphill (west) is up, Mountain Village (south) is left
+  const turn = p => { const o = []; for (let i = 0; i < p.length; i += 2) o.push([p[i + 1], p[i]]); return o; };
+  const things = new Map(), nodeAt = [], nodeKey = [], thing = (key, init) => { if (!things.has(key)) things.set(key, { key, lines: [], into: new Set(), onto: new Set(), ...init }); return things.get(key); };
+  G.runs.forEach((r, i) => { const t = thing('r:' + (r.o || r.n || r.id), { kind: 'run', name: r.o || r.n || '', o: r.o, rate: r.r, runKey: r.key });
+    t.lines.push(turn(SH.runs[i][0])); turn(SH.runs[i][1]).forEach((p, k) => { nodeAt[r.first + k] = p; nodeKey[r.first + k] = t.key; }); });
+  G.lifts.forEach((l, i) => { const t = thing(liftKey(l.n), { kind: 'lift', name: l.n, lifts: [], two: !!l.two }); t.lifts.push(l.n); t.lines.push(turn(SH.lifts[i])); });
+  const join = (a, b) => { if (a && b && a !== b) { things.get(a).onto.add(b); things.get(b).into.add(a); } };
+  // a run that only starts beside another does not feed it: you must have skied some of it first
+  const skied = []; G.runs.forEach(r => { let d = 0; const all = r.seg.reduce((s, x) => s + x[0], 0); for (let i = 0; i <= r.seg.length; i++) { skied[r.first + i] = d >= Math.min(40, all * .4); d += r.seg[i]?.[0] || 0; } });
+  for (const [a, b] of G.links) if (skied[a]) join(nodeKey[a], nodeKey[b]);
+  G.lifts.forEach(l => { const k = liftKey(l.n); for (const [n] of l.tops) join(k, nodeKey[n]); for (const [n] of l.bases) join(nodeKey[n], k); for (const [, t] of l.walk) join(k, liftKey(G.lifts[t].n)); });
+  for (const [a, b] of known.links || []) if (things.has('r:' + a) && things.has('l:' + b)) join('r:' + a, 'l:' + b);
+  const next = (key, dir) => { const out = new Set(), seen = new Set([key]), go = k => { for (const n of things.get(k)[dir]) { if (seen.has(n)) continue; seen.add(n); things.get(n).name ? out.add(n) : go(n); } }; go(key); return [...out].map(k => things.get(k)).sort((a, b) => b.open - a.open || a.name.localeCompare(b.name)); };   // looks through unnamed connectors
+  function status(o, S) { for (const t of things.values()) if (t.kind === 'lift') t.open = t.lifts.every(n => R.liftState(n, o) === 'Open'); else { t.open = !t.o || R.isOpen(t.runKey, o); t.groomed = !!(t.o && S.trails[t.o] & 2); } }
+
+  let c = null, g = null, W = 0, H = 0, cur = {}, inn = new Set(), out = new Set(), seen = false; const view = { x: 0, y: 0, k: .1 };
+  const P = p => [(p[0] - view.x) * view.k + W / 2, (p[1] - view.y) * view.k + H / 2];
+  const span = l => l.reduce((s, p, i) => i ? s + Math.hypot(...sub(p, l[i - 1])) : 0, 0), longest = t => t.lines.reduce((a, b) => span(b) > span(a) ? b : a);
+  const along = (l, f) => { let d = span(l) * f; for (let i = 1; i < l.length; i++) { const v = sub(l[i], l[i - 1]), n = Math.hypot(...v); if (d <= n) return [l[i - 1][0] + v[0] * d / (n || 1), l[i - 1][1] + v[1] * d / (n || 1)]; d -= n; } return l[l.length - 1]; };
+  const routeLines = r => lines(r).map(l => l && l.map(p => [p[1], p[0]]));
+  const visible = t => t === cur.sel || inn.has(t.key) || out.has(t.key) || (cur.route ? t.open : t.kind === 'lift' || cur.show === 'all' || (cur.show === 'groomed' ? t.groomed : t.open));
+  const trace = l => { g.beginPath(); l.forEach((p, i) => { const q = P(p); i ? g.lineTo(...q) : g.moveTo(...q); }); };
+  function arrows(l, gap, size, color, both) {      // chevrons pointing the way you travel
+    const len = span(l) * view.k; if (len < 26) return; let d = len < gap ? len / 2 : gap * .5, flip = false; g.strokeStyle = color; g.lineWidth = Math.max(2, size * .42);
+    for (let i = 1; i < l.length; i++) { const a = P(l[i - 1]), v = sub(P(l[i]), a), n = Math.hypot(...v);
+      while (n && d <= n) { const x = a[0] + v[0] * d / n, y = a[1] + v[1] * d / n; if (x > -20 && y > -20 && x < W + 20 && y < H + 20) { const s = both && flip ? -1 : 1, ux = s * v[0] / n * size, uy = s * v[1] / n * size;
+          g.beginPath(); g.moveTo(x - ux * .5 - uy * .7, y - uy * .5 + ux * .7); g.lineTo(x + ux * .5, y + uy * .5); g.lineTo(x - ux * .5 + uy * .7, y - uy * .5 - ux * .7); g.stroke(); } flip = !flip; d += gap; } d -= n; } }
+  const clash = (b, used) => used.some(u => b[0] < u[2] && b[2] > u[0] && b[1] < u[3] && b[3] > u[1]);
+  function label(l, name, size, color, used) { g.font = `700 ${size}px Overpass,"Arial Narrow",Arial,sans-serif`; const w = g.measureText(name).width;
+    for (const f of [.5, .35, .65, .2, .8]) { const q = P(along(l, f)), x = Math.min(W - w - 4, Math.max(4, q[0] + 15)), y = q[1] + 5, b = [x - 3, y - size, x + w + 3, y + 5]; if (q[0] < -20 || q[0] > W + 20 || q[1] < 0 || q[1] > H || clash(b, used)) continue;
+      used.push(b); g.lineWidth = 4; g.strokeStyle = '#f6f9fa'; g.strokeText(name, x, y); g.fillStyle = color; g.fillText(name, x, y); return; } }
+  function paint() {
+    if (!c?.isConnected) return; const r = devicePixelRatio || 1, z = view.k, wide = Math.min(7, Math.max(2, z * 14)), { sel, route } = cur;
+    g.setTransform(r, 0, 0, r, 0, 0); g.globalAlpha = 1; g.fillStyle = '#f6f9fa'; g.fillRect(0, 0, W, H); g.lineCap = g.lineJoin = 'round';
+    const list = [...things.values()].filter(visible), halo = (t, col) => { g.strokeStyle = col; g.lineWidth = wide + 12; t.lines.forEach(l => { trace(l); g.stroke(); }); }, color = t => !t.open ? GREY : t.kind === 'lift' ? LIFT : COL[t.rate] || GREY;
+    if (sel) { for (const k of inn) halo(things.get(k), IN + '88'); for (const k of out) halo(things.get(k), OUT + '66'); halo(sel, '#ffe600'); }
+    for (const t of list.sort((a, b) => (a.kind === 'lift') - (b.kind === 'lift') || a.open - b.open)) { const col = color(t), w = t.kind === 'lift' ? Math.max(1.6, wide * .5) : t.groomed ? wide : wide * .5;
+      const near = t === sel || inn.has(t.key) || out.has(t.key); g.globalAlpha = near ? 1 : route ? .22 : sel ? .35 : 1;
+      for (const l of t.lines) { g.strokeStyle = col; g.lineWidth = w; g.setLineDash(t.open ? [] : [6, 7]); trace(l); g.stroke(); g.setLineDash([]); if (t.kind === 'lift') for (const p of [l[0], l[l.length - 1]]) { g.fillStyle = col; g.beginPath(); g.arc(...P(p), w + 2, 0, 7); g.fill(); } }
+      if (z > .07 && (near || !route)) for (const l of t.lines) arrows(l, t.kind === 'lift' ? 80 : 60, Math.min(11, Math.max(5, z * 26)), col, t.two); }
+    g.globalAlpha = 1; const used = [];
+    if (route) { const ls = routeLines(route), fade = sel ? .5 : 1, stepCol = s => s.kind === 'lift' ? LIFT : s.kind === 'walk' ? WALK : COL[s.rating] || '#4a5358';
+      ls.forEach((l, i) => { if (!l) return; g.globalAlpha = fade; if (i === cur.i) { g.strokeStyle = '#ffe600'; g.lineWidth = 20; trace(l); g.stroke(); } g.strokeStyle = '#fff'; g.lineWidth = 11; trace(l); g.stroke(); });
+      ls.forEach((l, i) => { if (!l) return; const s = route.steps[i]; g.globalAlpha = fade; g.strokeStyle = stepCol(s); g.lineWidth = s.kind === 'lift' ? 4 : 7; g.setLineDash(s.kind === 'walk' ? [3, 9] : []); trace(l); g.stroke(); g.setLineDash([]); if (s.kind !== 'walk') arrows(l, 64, 11, s.kind === 'lift' ? LIFT : '#fff'); });
+      g.globalAlpha = 1;
+      const badge = (i, must) => { const l = ls[i]; if (!l) return; for (const f of [.5, .38, .62, .25, .75, .12, .88]) { const [x, y] = P(along(l, f)), b = [x - 13, y - 13, x + 13, y + 13]; if (!must && clash(b, used)) continue; used.push(b); g.fillStyle = i === cur.i ? '#ffe600' : stepCol(route.steps[i]); g.strokeStyle = i === cur.i ? '#111416' : '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); g.stroke(); g.fillStyle = i === cur.i ? '#111416' : '#fff'; g.font = '900 14px Overpass,Arial,sans-serif'; g.textAlign = 'center'; g.fillText(i + 1, x, y + 5); g.textAlign = 'start'; return; } };
+      if (ls[cur.i]) badge(cur.i, true); ls.forEach((_, i) => i !== cur.i && badge(i));   // numbers that don't fit show up when you zoom in
+      const said = new Set(); ls.forEach((l, i) => { const s = route.steps[i]; if (!l || s.kind === 'walk' || s.name === 'Unnamed connector' || said.has(s.name) || span(l) * z < 30) return; said.add(s.name); label(l, cur.nice(s.name), 14, stepCol(s), used); }); }
+    const order = t => t === sel ? 0 : sel && (inn.has(t.key) || out.has(t.key)) ? 1 : t.kind === 'lift' ? (t.open ? 2 : 5) : t.groomed ? 3 : t.open ? 4 : 6;
+    for (const t of list.filter(t => t.name).sort((a, b) => order(a) - order(b))) { const n = order(t); if (n > 1 && (route || z < .11)) continue; const l = longest(t); if (n > 1 && span(l) * z < (t.kind === 'lift' ? 40 : 55)) continue;
+      label(l, cur.nice(t.name), n ? 14 : 18, !t.open ? '#5f6b71' : t.kind === 'lift' ? '#8f2419' : COL[t.rate] || '#4a5358', used); }
+  }
+  let queued = false; const draw = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(); }); } };
+  const size = () => { const r = devicePixelRatio || 1; W = c.clientWidth; H = c.clientHeight; c.width = W * r; c.height = H * r; };
+  function fit(ls) { const p = ls.filter(Boolean).flat(); if (!p.length) return; const xs = p.map(a => a[0]), ys = p.map(a => a[1]), a = Math.min(...xs), b = Math.max(...xs), d = Math.min(...ys), e = Math.max(...ys);
+    view.k = Math.min(.45, Math.max(.03, Math.min((W - 125) / (b - a + 60), (H - 60) / (e - d + 60)))); view.x = (a + b) / 2 + 34 / view.k; view.y = (d + e) / 2; seen = true; }
+  const zoom = (f, x = W / 2, y = H / 2) => { const k = Math.min(3, Math.max(.03, view.k * f)), q = 1 / view.k - 1 / k; view.x += (x - W / 2) * q; view.y += (y - H / 2) * q; view.k = k; draw(); };
+  function hit(x, y) { let best = null, bd = 26; for (const t of things.values()) { if (!visible(t)) continue; for (const l of t.lines) for (let i = 1; i < l.length; i++) { const a = P(l[i - 1]), v = sub(P(l[i]), a), n = v[0] * v[0] + v[1] * v[1] || 1, f = Math.max(0, Math.min(1, ((x - a[0]) * v[0] + (y - a[1]) * v[1]) / n)), d = Math.hypot(a[0] + v[0] * f - x, a[1] + v[1] * f - y) + (t.name ? 0 : 99); if (d < bd) { bd = d; best = t; } } } return best; }
+  function listen() { const ptr = new Map(); let moved = 0;
+    c.addEventListener('pointerdown', e => { try { c.setPointerCapture(e.pointerId); } catch {} ptr.set(e.pointerId, [e.offsetX, e.offsetY]); if (ptr.size === 1) moved = 0; });
+    c.addEventListener('pointermove', e => { const o = ptr.get(e.pointerId); if (!o) return; const n = [e.offsetX, e.offsetY];
+      if (ptr.size === 1) { const d = sub(n, o); moved += Math.hypot(...d); if (moved < 9) return; view.x -= d[0] / view.k; view.y -= d[1] / view.k; draw(); }
+      else { moved = 99; const q = [...ptr].find(x => x[0] !== e.pointerId)[1], a = Math.hypot(...sub(o, q)), b = Math.hypot(...sub(n, q)); if (a > 5) zoom(b / a, (n[0] + q[0]) / 2, (n[1] + q[1]) / 2); view.x -= (n[0] - o[0]) / 2 / view.k; view.y -= (n[1] - o[1]) / 2 / view.k; }
+      ptr.set(e.pointerId, n); });
+    c.addEventListener('pointerup', e => { const tap = ptr.size === 1 && moved < 9; ptr.delete(e.pointerId); if (tap) { const t = hit(e.offsetX, e.offsetY); cur.pick(t ? t.key : null); } });
+    c.addEventListener('pointercancel', e => ptr.delete(e.pointerId)); c.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(-e.deltaY * .0015), e.offsetX, e.offsetY); }, { passive: false }); }
+  // o: { key, route, i, show, nice, pick, fit: 'thing' | 'route' | 'step' | '' }. The position survives a redraw of the page.
+  function mount(canvas, o) { c = canvas; g = c.getContext('2d'); cur = { ...o, sel: things.get(o.key) || null }; inn = new Set(cur.sel ? next(cur.sel.key, 'into').map(t => t.key) : []); out = new Set(cur.sel ? next(cur.sel.key, 'onto').map(t => t.key) : []); size(); listen();
+    const want = o.fit || (seen ? '' : o.route ? 'route' : 'thing'); if (want === 'step' && o.route) fit([routeLines(o.route)[o.i]]); else if (want === 'route' && o.route) fit(routeLines(o.route)); else if (want === 'thing') fit(cur.sel ? cur.sel.lines : [...things.values()].filter(t => t.kind === 'lift').flatMap(t => t.lines)); paint(); }
+  addEventListener('resize', () => { if (c?.isConnected) { size(); draw(); } }); document.fonts?.ready.then(draw);
+  return { mount, zoom, next, status, liftKey, get: k => things.get(k), has: k => things.has(k), at: k => P(along(longest(things.get(k)), .5)), hit, view: () => ({ ...view }) };
+}
+
 // Newer lift, run and grooming status than the one built into the page. Only in the GitHub Pages build.
 const LIVE_KEY = 'pc-live-1', LIVE_AT = 'kghastie/park-city-way-finder';
 function liveApply(S, f) {                          // puts a newer status into STATUS; false if it is older or unusable
@@ -1259,7 +1339,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const VERSION = 'Version 21, Jan 1, 2027, 8:43 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 22, Jan 1, 2027, 8:53 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1389,7 +1469,7 @@ const aimed = id => { const D = dayOf(dayKey()); return D.stops.includes(id) && 
 const marks = id => { const fav = d.fav.includes(id), skip = d.skip.includes(id), n = esc(id.slice(2)); return `<button data-act="mk" data-arg="fav|${esc(id)}" aria-pressed="${fav}" aria-label="Favorite ${n}">${STAR(fav)}</button>` + (id[0] === 'r' ? `<button data-act="mk" data-arg="skip|${esc(id)}" aria-label="${n}: ${d.block.includes(id) ? 'blocked' : skip ? 'avoiding' : d.meh.includes(id) ? 'thumbs down' : 'no thumbs down'}">${d.block.includes(id) ? STOP : DOWN(skip ? 2 : d.meh.includes(id) ? 1 : 0)}</button>` : ''); };
 const about = (id, o, last) => { const n = id.slice(2); return id[0] === 'l' ? R.liftState(n, o) === 'Open' ? 'lift' : 'lift, closed' + last : !R.spots(R.runKey(n)) ? 'not on my map' : (R.isOpen(R.runKey(n), o) ? groomed(n) : 'closed' + last) + pitch(n); };
 const title = id => id[0] === 'r' ? mark(STATUS.trailInfo[id.slice(2)][1]) + esc(id.slice(2)) : esc(nice(id.slice(2)));
-const markCell = id => `<div class="pickrow three"><div class="plain">${title(id)}<small>${about(id, opts(), '')}</small></div>${aimBtn(id)}${marks(id)}</div>`;
+const markCell = id => `<div class="pickrow three">${MAPV?.has(id) ? btn('map', `${title(id)}<small>${about(id, opts(), '')}</small>`, 'plain', id) : `<div class="plain">${title(id)}<small>${about(id, opts(), '')}</small></div>`}${aimBtn(id)}${marks(id)}</div>`;
 const chooseCell = id => { const on = dayOf(dayKey()).stops.includes(id);
   return `<div class="pickrow"><button class="${on ? 'picked' : ''}" data-act="tog" data-arg="${esc(id)}" aria-pressed="${on}">${title(id)}<small>${on ? 'In the plan, ' : ''}${d.meh.includes(id) ? 'thumbs down, ' : d.skip.includes(id) ? 'avoiding, ' : d.block.includes(id) ? 'blocked, ' : ''}${about(id, dayOpts(dayKey()), ' at last report')}</small></button>${marks(id)}</div>`; };
 const runId = x => { const n = x.kind === 'run' && RUNS.find(n => R.runKey(n) === x.key); return n ? 'r:' + n : ''; };
@@ -1466,7 +1546,7 @@ const broken = () => { if (!LIVE || !s.route) return null; const o = opts(), up 
   return s.goal?.ride && !pair(s.goal.ride).every(up) ? nice(s.goal.ride).replace(/ [MC]V Side/, '') : s.goal?.run && !R.isOpen(s.goal.run, o) ? s.goal.name : null; };
 
 // ---- GPS: only when the page was built with gps.js (GitHub Pages). Position never leaves the phone.
-const GPS = typeof makeGps === 'function' && navigator.geolocation ? makeGps(GRAPH, SHAPES, R) : null, GKEY = 'pc-gps-1';
+const GEO = typeof makeGps === 'function' ? makeGps(GRAPH, SHAPES, R) : null, GPS = GEO && navigator.geolocation ? GEO : null, GKEY = 'pc-gps-1';
 let offHold = 0, gpsOn = false, watch = null, follow = null, hold = 0, fix = null, off = false, left = null, busy = null, spots = [], gnote = '';
 try { gpsOn = !!GPS && localStorage.getItem(GKEY) === '1'; } catch {}
 const setGps = on => { gpsOn = on; try { localStorage.setItem(GKEY, on ? '1' : '0'); } catch {} };
@@ -1495,7 +1575,24 @@ function syncGps() {                                // GPS runs only while a rou
 }
 
 const blockedOn = r => { const b = tastes().block; return [...new Set(r.steps.filter(x => x.kind === 'run' && b.has(x.key)).map(x => x.name))]; };
+// ---- Map: a screen like the others (GitHub Pages build only). s.map: { from: screen to go back to, y, key: what is tapped, r: route on it ('cur' or a number in s.routes), i: step }
+const MAPV = GEO && typeof makeMap === 'function' ? makeMap(GRAPH, SHAPES, R, KNOWN, GEO.lines) : null; let refit = '';
+const mapBtn = arg => MAPV ? btn('map', '<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="8" stroke-linejoin="round" aria-hidden="true"><path d="M8 22 36 10 64 22 92 10V78L64 90 36 78 8 90zM36 10V78M64 22V90"/></svg>Map', 'mapb', arg) : '';
+const mapRoute = () => s.map?.r === 'cur' ? s.route : s.map?.r != null ? s.routes?.[s.map.r] : null, goalKey = g => g?.run ? 'r:' + g.name : g?.ride ? MAPV?.liftKey(g.ride) : '';
+const mapName = t => t.kind === 'lift' ? nice(t.name).replace(/ [MC]V Side/, ' Gondola') : t.name, mapStep = () => s.map.i ?? (s.map.r === 'cur' ? s.i : -1);
+function mountMap() { const c = app.querySelector('canvas'); if (!c) return; MAPV.status(opts(), STATUS); const r = mapRoute();
+  MAPV.mount(c, { key: s.map.key, route: r?.steps.length ? r : null, i: mapStep(), show: s.mapShow || 'open', nice: n => nice(n).replace(/ [MC]V Side/, ' Gondola'), pick: k => act.mappick(k || ''), fit: refit }); refit = ''; }
 const views = {
+  map() {
+    const m = s.map, o = opts(), r = mapRoute(), t = m.key && MAPV.get(m.key); MAPV.status(o, STATUS); let panel = '';
+    const chips = (h, l) => l.length ? `<h2>${h}</h2><div class="chips">${l.map(x => btn('mapto', `<span class="hop ${x.kind === 'lift' ? 'lift' : x.rate}">${esc(mapName(x))}</span>` + (x.open ? '' : ' closed'), x.open ? '' : 'off', x.key)).join('')}</div>` : '';
+    if (t) { const id = t.key, run = t.kind === 'run', listed = run && RUNS.includes(t.o), can = run ? listed && R.spots(t.runKey) : t.key === 'l:Quicksilver' || LIFTS.includes(t.name), x = m.from === 'step' && s.route ? s.route.steps[s.i] : null;
+      const from = m.from !== 'step' ? s.from.label : x ? 'where ' + stepName(x) + ' starts' : s.goal.label;
+      const fact = !run ? t.open ? 'lift' : 'lift, closed' : t.o ? (t.open ? groomed(t.o) : 'closed') + (listed ? pitch(t.o) : '') : "not on the resort's list";
+      panel = `<div class="top"><div><h1><span class="hop ${run ? t.rate : 'lift'}">${esc(mapName(t))}</span></h1><p>${fact}</p></div>${btn('mappick', 'Done')}</div>${can ? `<div class="acts">${btn('mapgo', `Go here<small>from ${esc(from)}</small>`, 'main')}${listed ? aimBtn(id) + marks(id) : ''}</div>` : ''}${s.full ? `<p class="note">That's 8 targets, the most I can plan. Remove one first.</p>` : ''}${chips('Get here from', MAPV.next(id, 'into'))}${chips('Leads to', MAPV.next(id, 'onto'))}`; }
+    else if (r?.steps.length) panel = `<div class="top"><div><h1>${esc(s.title || 'Route')}</h1><p>About ${Math.round(r.mins * (s.laps || r.budget ? PAD : 1))} min</p></div></div><div class="chips">${r.steps.map((x, i) => btn('mapstep', `${i + 1} ${hop(x)}`, i === mapStep() ? 'on' : '', i)).join('')}</div>${m.r !== 'cur' ? btn('go', 'Take this one', 'main', m.r) : ''}`;
+    return `<div class="mapv">${head(m.from)}${r?.steps.length ? '' : `<div class="seg">${[['groomed', 'Groomed'], ['open', 'Open'], ['all', 'All']].map(([v, l]) => btn('mapshow', l, (s.mapShow || 'open') === v ? 'on' : '', v)).join('')}</div>`}<div class="cv"><canvas role="img" aria-label="Map of runs and lifts"></canvas><div class="zoom"><button data-act="mapzoom" data-arg="1.6" aria-label="Zoom in">+</button><button data-act="mapzoom" data-arg="0.625" aria-label="Zoom out">−</button></div></div>${panel ? `<div class="sheet${t ? '' : ' low'}">${panel}</div>` : ''}</div>`;
+  },
   to() {                                            // the first screen
     const f = s.from, label = f.label[0].toUpperCase() + f.label.slice(1);
     return head('', true) + `<main>${btn('view', `<small>Starting from</small>${esc(label)}<small class="change">Tap to change</small>`, 'place', 'where')}<h1>Where to?</h1><div class="big">${btn('view', 'Pick a lift or run', 'main', 'pick')}</div>${nextBtn('')}<div class="grid">${f.home ? '' : btn('home', 'Home')}${btn('view', 'Most fun<small>In the time you have</small>', '', 'fun')}</div>
@@ -1557,7 +1654,7 @@ const views = {
       const runs = r.steps.filter(x => x.kind === 'run'), lifts = r.steps.filter(x => x.kind === 'lift').length, rough = runs.filter(x => x.known && !x.groomed).length, extra = runs.filter(x => !x.known && x.len >= 100).length, max = Math.max(0, ...runs.map(x => x.steep));
       const names = r.steps.filter(x => x.kind !== 'walk' && x.name !== 'Unnamed connector').map(hop), t = tight(r);
       const why = s.laps ? r.tag : s.routes.length < 2 ? '' : r.tag;
-      return btn('go', `${why ? esc(why) + ', ' : ''}about ${Math.round(r.mins * (s.laps ? PAD : 1))} min<small>${s.laps ? (runs.reduce((v, x) => v + x.len, 0) / 1000).toFixed(1) + ' km of skiing, ' : ''}${lifts ? lifts + (lifts > 1 ? ' lifts' : ' lift') : 'No lifts'}${r.steps.some(x => x.down) ? ', one ridden down' : ''}, ${!runs.length ? 'no skiing' : (rough ? rough + ' ungroomed' : extra ? '' : 'all groomed') + (extra ? (rough ? ', ' : '') + extra + ' unlisted trail' + (extra > 1 ? 's' : '') : '') + (max ? `, <span class="nb">${deg(max)} max</span>` : '')}</small><small>${names.join(' → ')}</small>${s.laps && r.end ? `<small>Ends at ${esc(endGoal(r).label)}</small>` : ''}${t ? `<small><b>Tight: ${esc(t)}</b></small>` : ''}${blockedOn(r).length ? `<small><b>${r.tag === 'Shortcut' ? `Uses ${Math.round(r.steps.reduce((v, x) => v + (x.kind === 'run' && tastes().block.has(x.key) ? x.len : 0), 0) / 10) * 10} m of` : 'No way around'} ${esc(blockedOn(r).join(' and '))}, which you blocked</b></small>` : ''}`, '', i);
+      const pick = btn('go', `${why ? esc(why) + ', ' : ''}about ${Math.round(r.mins * (s.laps ? PAD : 1))} min<small>${s.laps ? (runs.reduce((v, x) => v + x.len, 0) / 1000).toFixed(1) + ' km of skiing, ' : ''}${lifts ? lifts + (lifts > 1 ? ' lifts' : ' lift') : 'No lifts'}${r.steps.some(x => x.down) ? ', one ridden down' : ''}, ${!runs.length ? 'no skiing' : (rough ? rough + ' ungroomed' : extra ? '' : 'all groomed') + (extra ? (rough ? ', ' : '') + extra + ' unlisted trail' + (extra > 1 ? 's' : '') : '') + (max ? `, <span class="nb">${deg(max)} max</span>` : '')}</small><small>${names.join(' → ')}</small>${s.laps && r.end ? `<small>Ends at ${esc(endGoal(r).label)}</small>` : ''}${t ? `<small><b>Tight: ${esc(t)}</b></small>` : ''}${blockedOn(r).length ? `<small><b>${r.tag === 'Shortcut' ? `Uses ${Math.round(r.steps.reduce((v, x) => v + (x.kind === 'run' && tastes().block.has(x.key) ? x.len : 0), 0) / 10) * 10} m of` : 'No way around'} ${esc(blockedOn(r).join(' and '))}, which you blocked</b></small>` : ''}`, '', i); return MAPV ? `<div class="withmap">${pick}${mapBtn('route:' + i)}</div>` : pick;
     }).join('') + '</main>';
   },
   none() {
@@ -1569,12 +1666,12 @@ const views = {
   },
   step() {
     const r = s.route, x = r.steps[s.i], n = r.steps[s.i + 1];
-    if (!x && s.goal.run) { const [, rate] = STATUS.trailInfo[s.goal.name]; return head() + `<div class="sign ${rate}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[rate]}</svg><h1>${esc(s.goal.name)}</h1><p>${s.goal.part ? 'You join it partway down.' : r.steps.length ? "You're there." : s.from.label === 'on ' + s.goal.name ? "You're on it already." : 'It starts right here: ' + esc(s.from.label) + '.'}</p><p>${rate.toLowerCase()}, ${groomed(s.goal.name)}${pitch(s.goal.name)}</p></div><div class="pair" style="grid-template-columns:1fr">${btn('ski', 'Skiing it, what next?', 'main')}</div>`; }
+    if (!x && s.goal.run) { const [, rate] = STATUS.trailInfo[s.goal.name]; return head() + `<div class="sign ${rate}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[rate]}</svg><h1>${esc(s.goal.name)}</h1><p>${s.goal.part ? 'You join it partway down.' : r.steps.length ? "You're there." : s.from.label === 'on ' + s.goal.name ? "You're on it already." : 'It starts right here: ' + esc(s.from.label) + '.'}</p><p>${rate.toLowerCase()}, ${groomed(s.goal.name)}${pitch(s.goal.name)}</p></div>${MAPV ? `<div class="under"><span></span>${mapBtn('cur')}</div>` : ''}<div class="pair" style="grid-template-columns:1fr">${btn('ski', 'Skiing it, what next?', 'main')}</div>`; }
     if (!x) return head() + `<div class="sign end"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape.end}</svg><h1>${s.goal.home ? 'Home' : esc(s.goal.label)}</h1><p>You're there.</p></div><div class="pair" style="grid-template-columns:1fr">${s.goal.at ? btn('at', 'Riding it, what next?', 'main', s.goal.at) : s.goal.ride ? btn('riding', 'Riding it, what next?', 'main', s.goal.ride) : btn('arrived', 'What next?', 'main')}</div>`;
     const facts = x.kind === 'run' ? [[x.rating.toLowerCase(), x.groomed ? 'groomed' : x.known ? 'not groomed' : "not on the resort's list", x.steep ? `${steep(x.steep)}, ${x.steep}° max` : ''].filter(Boolean).join(', '), x.flat > 120 ? 'Flat stretch: keep your speed' : x.slow ? 'Slow zone' : '', x.guess ? 'Unverified link: follow the signs' : '', tastes().block.has(x.key) ? 'You blocked this one' : ''] :
       x.kind === 'lift' ? [x.down ? 'Ride it down' : x.across ? ride(x) : 'Ride to the top', `${x.sure ? 'Closes ' : 'Closing time not listed, maybe '}${x.sure ? clock(x.closes) : '3:30'}`] : [`About ${x.len} metres`];
     return head('options', true) + `<div class="sign ${x.kind === 'run' ? x.rating : x.kind}"><svg viewBox="0 0 100 100" fill="#fff" aria-hidden="true">${shape[x.kind === 'run' ? x.rating : x.kind]}</svg><h1>${esc(stepName(x))}</h1>${facts.filter(Boolean).map(f => `<p>${esc(f).replace(/(\d+)° max/, (_, x) => `<span class="nb">${deg(+x)} max</span>`)}</p>`).join('')}<p class="next">${n ? 'Then ' + hop(n) : 'Then ' + esc(s.goal.home ? 'home' : s.goal.label)}</p></div>
-    ${broken() ? `<div class="offr">${btn('detour', esc(broken()) + ' has closed<small>Find a new way</small>', 'shut')}</div>` : off ? `<div class="offr">${btn('reroute', 'You look off the route<small>Find a new way from here</small>', 'main')}</div>` : ''}<div class="under"><span>Step ${s.i + 1} of ${r.steps.length}${gpsOn ? ` <span id="gps">${gnote || leftText()}</span>${s.auto && s.i ? ' ' + btn('unstep', 'Back a step') : ''}` : ''}${s.msg ? '. ' + esc(s.msg) : ''}${s.undo ? ' ' + btn('undo', 'Undo') : ''}</span>${runId(x) ? marks(runId(x)) : ''}</div><div class="pair">${x.kind === 'walk' ? btn('prev', 'Previous') : btn('closed', "It's closed", 'shut')}${btn('next', 'Next', 'main')}</div>`;
+    ${broken() ? `<div class="offr">${btn('detour', esc(broken()) + ' has closed<small>Find a new way</small>', 'shut')}</div>` : off ? `<div class="offr">${btn('reroute', 'You look off the route<small>Find a new way from here</small>', 'main')}</div>` : ''}<div class="under"><span>Step ${s.i + 1} of ${r.steps.length}${gpsOn ? ` <span id="gps">${gnote || leftText()}</span>${s.auto && s.i ? ' ' + btn('unstep', 'Back a step') : ''}` : ''}${s.msg ? '. ' + esc(s.msg) : ''}${s.undo ? ' ' + btn('undo', 'Undo') : ''}</span>${runId(x) ? marks(runId(x)) : ''}${mapBtn('cur')}</div><div class="pair">${x.kind === 'walk' ? btn('prev', 'Previous') : btn('closed', "It's closed", 'shut')}${btn('next', 'Next', 'main')}</div>`;
   },
   status() {
     const row = (n, open, label) => `<div class="row"><span>${esc(label || nice(n))}</span>${btn('flip', open ? 'Open' : 'Closed', open ? 'Open' : 'shut', n)}</div>`, o = opts();
@@ -1586,16 +1683,17 @@ const views = {
 const placed = () => { if (s.toDay) replan(true); show(s.toDay ? 'day' : 'to'); };   // after picking where you are: back to My day if it asked
 // You are somewhere new: put what is left in the best order from there. Your own order stays unless you set the place in My day.
 const replan = force => { const k = dayKey(), D = dayOf(k), src = dayFrom(k, D).label; if (dayNow(k) == null || D.stops.length - D.done < 2 || !force && (D.moved || D.src === src)) return; setDay(k, { stops: bestOrder(D, dayOpts(k), ...dayStart(k, D)), moved: false, src }); };
-function show(view) { if (view) { if (!/^(where|spots|status)$/.test(view)) s.toDay = false; if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; if (view === 'day' && s.view !== 'choose' && !s.toDay) replan(); } s.view = view; } if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); app.querySelector('main')?.insertAdjacentHTML('beforeend', `<p class="ver">${VERSION}</p>`); save(); syncGps(); syncBack(); }
+function show(view) { if (view) { if (!/^(where|spots|status)$/.test(view)) s.toDay = false; if (view === 'status' && s.view !== 'status') s.prev = s.view; if (view !== s.view) { s.full = false; s.left = ''; if (view === 'day' && s.view !== 'choose' && !s.toDay) replan(); } s.view = view; } if (s.view === 'map' && (!MAPV || !s.map)) s.view = 'to'; if (s.view === 'spots' && !spots.length) s.view = 'where'; app.innerHTML = views[s.view](); app.querySelector('main')?.insertAdjacentHTML('beforeend', `<p class="ver">${VERSION}</p>`); if (s.view === 'map') mountMap(); save(); syncGps(); syncBack(); }
 // The phone's back button does what Back does: one history entry per level below the first screen, where it leaves the site
-const up = (v = s.view) => ({ to: null, where: s.toDay ? 'day' : 'to', spots: 'where', choose: 'day', until: 'fun', options: s.laps ? 'fun' : 'to', none: s.none?.brief || s.none?.shut && s.laps ? 'fun' : s.none?.missing || s.none?.shut ? 'pick' : 'to', step: s.route?.steps.length ? 'options' : 'to', status: s.prev || 'to' })[v] ?? (v === 'to' ? null : 'to');
+const up = (v = s.view) => ({ to: null, map: s.map?.from || 'to', where: s.toDay ? 'day' : 'to', spots: 'where', choose: 'day', until: 'fun', options: s.laps ? 'fun' : 'to', none: s.none?.brief || s.none?.shut && s.laps ? 'fun' : s.none?.missing || s.none?.shut ? 'pick' : 'to', step: s.route?.steps.length ? 'options' : 'to', status: s.prev || 'to' })[v] ?? (v === 'to' ? null : 'to');
 const depth = () => { let n = 0; for (let v = s.view; (v = up(v)) && n < 6;) n++; return n; };
 let level = 0, moving = 0;
 const at = () => history.state?.d | 0, move = k => { history.go(k); moving = setTimeout(() => { moving = 0; level = at(); syncBack(); }, 600); };
 function syncBack() { if (!LIVE || moving) return; const n = depth(); while (level < n) history.pushState({ d: ++level }, ''); if (level > n) { const k = n - level; level = n; move(k); } }
 if (LIVE) { level = at(); addEventListener('popstate', () => { if (moving) { clearTimeout(moving); moving = 0; level = at(); return syncBack(); }
   const n = at(); if (n > level) return move(level - n);   // nothing to go forward to
-  let v = s.view; for (; level > n && up(v); level--) v = up(v); level = n; show(v); scrollTo(0, 0); }); }
+  let v = s.view; for (; level > n && up(v); level--) v = up(v); level = n; const y = mapY(v); show(v); scrollTo(0, y); }); }
+const mapY = v => s.view === 'map' && v === s.map.from ? s.map.y || 0 : 0;   // leaving the map puts a list back where it was
 const pair = k => /Quicksilver/.test(k) ? [QMV, QCV] : [k];
 const setOpen = (k, open) => { for (const x of pair(k)) { s.shut = s.shut.filter(y => y !== x); s.opened = s.opened.filter(y => y !== x); (open ? s.opened : s.shut).push(x); } };
 function plan(goal, title) {
@@ -1645,6 +1743,12 @@ const act = {
       s.from = placeFrom(p); s.route = same; s.routes = r; s.laps = false; s.title = 'New way'; s.i = 0; s.undo = null; s.auto = false; off = false; follow = GPS.follower(); s.msg = 'New route from ' + s.from.label.replace(/^on /, ''); return show(); }
     show('where'); },
   view: v => show(v), back: v => show(v),
+  map: a => { const cur = a === 'cur', i = a.startsWith('route:') ? +a.slice(6) : null, r = cur ? s.route.steps.length ? 'cur' : null : i;
+    s.map = { from: s.view, y: scrollY, r, key: cur && r ? '' : cur ? goalKey(s.goal) : i == null ? a : '' }; refit = r == null ? 'thing' : 'route'; show('map'); },
+  mappick: k => { if (k === s.map.key) return; s.full = false; s.map.key = k; show(); }, mapto: k => { refit = 'thing'; act.mappick(k); },
+  mapstep: i => { s.map.i = +i; refit = 'step'; show(); }, mapshow: v => { s.mapShow = v; show(); }, mapzoom: f => MAPV.zoom(+f),
+  mapgo: () => { const t = MAPV.get(s.map.key); if (s.map.from === 'step' && s.route) { const x = s.route.steps[s.i]; s.from = x ? { ...s.from, label: 'where ' + stepName(x) + ' starts', nodes: [x.at], home: false } : s.goal.home ? START.home : { ...s.goal, nodes: [s.route.goal] }; }
+    t.kind === 'run' ? act.run(t.o) : t.key === 'l:Quicksilver' ? act.gondola() : act.lift(t.name); },
   from: n => { s.from = s.end ? topOf(n) : { ...baseOf(n), label: 'bottom of ' + nice(n), home: n === 'Eagle Lift' }; s.end = ''; placed(); }, end: v => { s.end = v; redraw(); }, riding: n => { const far = R.ends(n, 1).includes(s.route?.goal); s.from = far ? { ...topOf(n), label: 'far end of ' + nice(n), nodes: R.ends(n, 0) } : topOf(n); show('to'); }, at: k => { s.from = START[k]; s.end = ''; placed(); },
   dfrom: () => { s.toDay = true; show('where'); },
   dday: k => { s.day = k; show(); },
@@ -1655,7 +1759,7 @@ const act = {
   dbest: () => { const k = dayKey(), D = dayOf(k); setDay(k, { moved: false, stops: bestOrder(D, dayOpts(k), ...dayStart(k, D)) }); redraw(); },
   drestart: () => { setDay(dayKey(), { done: 0, pos: null }); show(); },
   tog: id => { const k = dayKey(); let D = dayOf(k); const i = D.stops.indexOf(id); s.full = false;
-    if (s.view === 'runs' && D.fill.includes(id)) { setDay(k, { fill: D.fill.filter(x => x !== id) }); return redraw(); }   // already in the plan as a favorite: now a target
+    if (/^(runs|map)$/.test(s.view) && D.fill.includes(id)) { setDay(k, { fill: D.fill.filter(x => x !== id) }); return redraw(); }   // already in the plan as a favorite: now a target
     if (i < 0 && D.stops.filter(x => x !== 'lunch').length >= DAYLEN) { const x = D.stops.slice(D.done).filter(x => D.fill.includes(x)).at(-1); if (x) { setDay(k, { stops: D.stops.filter(y => y !== x) }); D = dayOf(k); } }   // a new target outranks a filled-in favorite
     if (i >= 0) setDay(k, { stops: D.stops.filter(x => x !== id), done: D.done - (i < D.done ? 1 : 0) }); else if (D.stops.filter(x => x !== 'lunch').length >= DAYLEN) s.full = true;
     else { const E = { ...D, stops: [...D.stops, id] }; setDay(k, { stops: bestOrder(E, dayOpts(k), ...dayStart(k, E)) }); } redraw(); },
@@ -1692,9 +1796,9 @@ const act = {
   test: k => { if (!testing()) s.keep = { shut: s.shut, opened: s.opened }; s[k] = !s[k]; if (k === 'allUp') s.shut = s.allUp ? s.shut.filter(x => !STATUS.lifts[x]) : s.keep.shut; if (!testing()) endTest(); s.prev = 'to'; const y = scrollY; show(); scrollTo(0, y); },
   testoff: () => { endTest(); show('to'); }
 };
-app.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const v = s.view, fin = v === 'step' && !s.route.steps[s.i] && s.goal?.plan; act[b.dataset.act](b.dataset.arg);
+app.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const v = s.view, y = b.dataset.act === 'back' ? mapY(b.dataset.arg) : 0, fin = v === 'step' && !s.route.steps[s.i] && s.goal?.plan; act[b.dataset.act](b.dataset.arg);
   if (fin && s.view === 'to') { const k = mt().day, D = dayOf(k); if (D.stops[D.done] === fin) { setDay(k, { done: D.done + 1, pos: s.from }); show(); } }   // reached a planned stop
-  if (s.view !== v || b.dataset.act === 'next') scrollTo(0, 0); });
+  if (s.view !== v || b.dataset.act === 'next') scrollTo(0, y); });
 app.addEventListener('change', e => { if (e.target.dataset.lunch !== undefined) { const k = dayKey(), D = dayOf(k), w = e.target.value, rest = D.stops.filter(x => x !== 'lunch'); const E = { ...D, lunch: w || D.lunch, stops: w ? (D.stops.includes('lunch') ? D.stops : [...rest, 'lunch']) : rest, done: D.done - (!w && D.stops.slice(0, D.done).includes("lunch") ? 1 : 0) }; setDay(k, { ...E, stops: w ? bestOrder(E, dayOpts(k), ...dayStart(k, E)) : rest }); redraw(); return; } const v = e.target.dataset.filter; if (v) act.filter(`${v}|area|${e.target.value}`); });
 app.addEventListener('input', e => { const v = e.target.dataset.search; if (!v) return; const html = find(v, e.target.value), f = document.getElementById('found'); f.innerHTML = html; f.hidden = !html; document.getElementById('browse').hidden = !!html; });
 document.addEventListener('visibilitychange', () => { syncGps(); if (!document.hidden && Date.now() - checked > 120000) check(); });
