@@ -566,7 +566,7 @@ function makeRouter(G, S, extraWalks, known = {}) {
     if (nice && BORING.has(r.key)) f *= 1.8; else if (SLOW.has(r.key)) f *= nice ? 1.4 : 1.15;
     if (r.r === 'Black') f *= nice ? 1.8 : 1.3;
     if (nice && o.fav?.has(r.key)) f *= .5;
-    if (nice && o.skip?.has(r.key)) f *= 5;
+    if (nice && o.skip?.has(r.key)) f *= 5; else if (nice && o.meh?.has(r.key)) f *= 1.8;   // one thumb down: a mild lean away
     const block = o.block?.has(r.key) ? e.len * (o.hard ? 2 : .1) : 0;   // blocked by the user: never forbidden, see route()
     if (o.avoid?.has(r.key)) f *= 3;
     if (e.steep > 25) f *= 1.6;
@@ -644,7 +644,7 @@ function makeRouter(G, S, extraWalks, known = {}) {
   // metres skied on runs the user blocked. Steps under 45 m are not listed, so just crossing one doesn't count.
   const blockLen = (r, o) => o.block?.size ? r.steps.reduce((v, s) => v + (s.kind === 'run' && o.block.has(s.key) ? s.len : 0), 0) : 0;
   const unblocked = (l, o) => { const least = Math.min(...l.map(r => blockLen(r, o))); return l.filter(r => blockLen(r, o) <= least); };
-  const worth = (s, o) => s.kind === 'run' ? (s.len - s.flat * 3) * (o.skip?.has(s.key) ? -1 : (BORING.has(s.key) ? .3 : o.rough && steepRun(s) && !o.fav?.has(s.key) ? -.5 : !s.groomed ? o.rough && s.known && s.rating !== 'Green' ? s.rating === 'Blue' ? .7 : .5 : s.known && s.rating !== 'Green' && !o.fav?.has(s.key) ? -.5 : .35 : s.rating === 'Green' ? .5 : s.rating === 'Black' ? .7 : 1) * (o.fav?.has(s.key) ? 2 : 1)) : s.kind === 'walk' ? -5 * s.len : s.down ? -3000 : 0;
+  const worth = (s, o) => s.kind === 'run' ? (s.len - s.flat * 3) * (o.skip?.has(s.key) ? -1 : (BORING.has(s.key) ? .3 : o.rough && steepRun(s) && !o.fav?.has(s.key) ? -.5 : !s.groomed ? o.rough && s.known && s.rating !== 'Green' ? s.rating === 'Blue' ? .7 : .5 : s.known && s.rating !== 'Green' && !o.fav?.has(s.key) ? -.5 : .35 : s.rating === 'Green' ? .5 : s.rating === 'Black' ? .7 : 1) * (o.fav?.has(s.key) ? 2 : o.meh?.has(s.key) ? .5 : 1)) : s.kind === 'walk' ? -5 * s.len : s.down ? -3000 : 0;
   const joy = (r, o) => r.steps.reduce((v, s) => v + worth(s, o), 0) - 100 * r.mins;
   function viaFavorites(starts, goals, o) {         // ways that take in one favorite, skied to its end
     const out = [], first = search(starts, { ...o, mode: 'nice' });
@@ -1259,7 +1259,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const VERSION = 'Version 20, Jan 1, 2027, 8:35 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 21, Jan 1, 2027, 8:43 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1285,7 +1285,7 @@ const clock = m => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(Math.round(m)
 const isToday = () => mt().day === STATUS.time.slice(0, 10);
 const live = () => { if (s.noon) return 720; const t = mt(); return isToday() && t.min > 480 && t.min < 1050 ? t.min : null; };   // outside ski hours, plan without the clock
 const opts = () => ({ shut: new Set(s.shut), opened: new Set(s.allUp ? [...s.opened, ...Object.keys(STATUS.lifts)] : s.opened), now: live(), rough: true, ...tastes() });   // shut wins over opened
-const tastes = () => { const keys = l => new Set(l.filter(x => x[0] === 'r').map(x => R.runKey(x.slice(2)))); return { fav: keys(d.fav), skip: keys(d.skip), block: keys(d.block) }; };
+const tastes = () => { const keys = l => new Set(l.filter(x => x[0] === 'r').map(x => R.runKey(x.slice(2)))); return { fav: keys(d.fav), meh: keys(d.meh), skip: keys(d.skip), block: keys(d.block) }; };
 const testing = () => [s.noon && "it's noon", s.allUp && 'all lifts are open'].filter(Boolean).join(' and ');
 const stampText = () => clock(+STATUS.time.slice(11, 13) * 60 + +STATUS.time.slice(14, 16));
 
@@ -1300,7 +1300,7 @@ const START = { home: { ...HOME, label: 'the condo' }, qv: { label: 'Quicksilver
 // ---- My day: favorites and a plan per date, kept apart from the live state so a new status doesn't wipe them
 const DKEY = 'pc-day-1', DAYLEN = 8, PAD = 1.25, seeds = (KNOWN.favorites || []).map(n => 'r:' + n);
 let d = typeof DEFAULTS === 'object' ? DEFAULTS : { fav: seeds, days: {} }; try { const o = JSON.parse(localStorage.getItem(DKEY)); if (Array.isArray(o?.fav) && o.days) d = o; } catch {}
-d.skip = Array.isArray(d.skip) ? d.skip : []; d.block = Array.isArray(d.block) ? d.block : [];
+d.skip = Array.isArray(d.skip) ? d.skip : []; d.block = Array.isArray(d.block) ? d.block : []; d.meh = Array.isArray(d.meh) ? d.meh : [];
 const saveDay = () => { try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch {} };
 const addDays = (day, n) => { const [y, m, x] = day.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, x + n)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`; };
 const dayName = day => { const [y, m, x] = day.split('-').map(Number); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, x)).getUTCDay()] + ` ${m}/${x}`; };
@@ -1381,16 +1381,17 @@ const dayNow = k => { const t = mt(), m = s.noon ? 720 : t.min; return k === t.d
 const dayAway = (k, D) => D.done > 0 || !dayFrom(k, D).home;
 const dayStart = (k, D) => { const now = dayNow(k); return [dayFrom(k, D).nodes, now == null ? D.at : dayAway(k, D) ? now : Math.max(now, D.at)]; };
 const STAR = on => `<svg class="star" viewBox="0 0 100 100" fill="${on ? '#f5a300' : 'none'}" stroke="${on ? '#f5a300' : 'currentColor'}" stroke-width="8" stroke-linejoin="round" aria-hidden="true"><path d="M50 8 62 38 94 40 69 60 78 92 50 74 22 92 31 60 6 40 38 38z"/></svg>`;
-const BAN = on => `<svg class="star" viewBox="0 0 100 100" fill="none" stroke="${on ? '#e58a00' : 'currentColor'}" stroke-width="${on ? 15 : 8}" aria-hidden="true"><circle cx="50" cy="50" r="38"/><path d="M24 24 76 76"/></svg>`;
+const HAND = 'M30 14h40q9 0 12 9l9 27q3 13-10 13H61l4 20q1 11-9 11-5 0-7-5L30 58zM8 14h14v44H8z';
+const DOWN = n => `<svg class="star" viewBox="0 0 100 100" fill="${n ? '#e58a00' : 'none'}" stroke="${n ? '#e58a00' : 'currentColor'}" stroke-width="${n ? 2 : 7}" stroke-linejoin="round" aria-hidden="true">${n > 1 ? `<path transform="translate(-2 -4) scale(.62)" d="${HAND}"/><path transform="translate(40 36) scale(.62)" d="${HAND}"/>` : `<path d="${HAND}"/>`}</svg>`;   // one thumb down: less of it, two: avoid
 const STOP = '<svg class="star" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" fill="#d8342e"/><path d="M22 41h56v18H22z" fill="#fff"/></svg>';
 const AIM = on => `<svg class="star" viewBox="0 0 100 100" fill="none" stroke="${on ? '#1f7ae0' : 'currentColor'}" stroke-width="${on ? 13 : 8}" aria-hidden="true"><circle cx="50" cy="50" r="40"/><circle cx="50" cy="50" r="${on ? 12 : 16}"/></svg>`;
 const aimed = id => { const D = dayOf(dayKey()); return D.stops.includes(id) && !D.fill.includes(id); }, aimBtn = id => `<button data-act="tog" data-arg="${esc(id)}" aria-pressed="${aimed(id)}" aria-label="Target ${esc(id.slice(2))} for ${dayName(dayKey())}">${AIM(aimed(id))}</button>`;
-const marks = id => { const fav = d.fav.includes(id), skip = d.skip.includes(id), n = esc(id.slice(2)); return `<button data-act="mk" data-arg="fav|${esc(id)}" aria-pressed="${fav}" aria-label="Favorite ${n}">${STAR(fav)}</button>` + (id[0] === 'r' ? `<button data-act="mk" data-arg="skip|${esc(id)}" aria-label="${n}: ${d.block.includes(id) ? 'blocked' : skip ? 'avoiding' : 'avoid'}">${d.block.includes(id) ? STOP : BAN(skip)}</button>` : ''); };
+const marks = id => { const fav = d.fav.includes(id), skip = d.skip.includes(id), n = esc(id.slice(2)); return `<button data-act="mk" data-arg="fav|${esc(id)}" aria-pressed="${fav}" aria-label="Favorite ${n}">${STAR(fav)}</button>` + (id[0] === 'r' ? `<button data-act="mk" data-arg="skip|${esc(id)}" aria-label="${n}: ${d.block.includes(id) ? 'blocked' : skip ? 'avoiding' : d.meh.includes(id) ? 'thumbs down' : 'no thumbs down'}">${d.block.includes(id) ? STOP : DOWN(skip ? 2 : d.meh.includes(id) ? 1 : 0)}</button>` : ''); };
 const about = (id, o, last) => { const n = id.slice(2); return id[0] === 'l' ? R.liftState(n, o) === 'Open' ? 'lift' : 'lift, closed' + last : !R.spots(R.runKey(n)) ? 'not on my map' : (R.isOpen(R.runKey(n), o) ? groomed(n) : 'closed' + last) + pitch(n); };
 const title = id => id[0] === 'r' ? mark(STATUS.trailInfo[id.slice(2)][1]) + esc(id.slice(2)) : esc(nice(id.slice(2)));
 const markCell = id => `<div class="pickrow three"><div class="plain">${title(id)}<small>${about(id, opts(), '')}</small></div>${aimBtn(id)}${marks(id)}</div>`;
 const chooseCell = id => { const on = dayOf(dayKey()).stops.includes(id);
-  return `<div class="pickrow"><button class="${on ? 'picked' : ''}" data-act="tog" data-arg="${esc(id)}" aria-pressed="${on}">${title(id)}<small>${on ? 'In the plan, ' : ''}${d.skip.includes(id) ? 'avoiding, ' : d.block.includes(id) ? 'blocked, ' : ''}${about(id, dayOpts(dayKey()), ' at last report')}</small></button>${marks(id)}</div>`; };
+  return `<div class="pickrow"><button class="${on ? 'picked' : ''}" data-act="tog" data-arg="${esc(id)}" aria-pressed="${on}">${title(id)}<small>${on ? 'In the plan, ' : ''}${d.meh.includes(id) ? 'thumbs down, ' : d.skip.includes(id) ? 'avoiding, ' : d.block.includes(id) ? 'blocked, ' : ''}${about(id, dayOpts(dayKey()), ' at last report')}</small></button>${marks(id)}</div>`; };
 const runId = x => { const n = x.kind === 'run' && RUNS.find(n => R.runKey(n) === x.key); return n ? 'r:' + n : ''; };
 const known = id => id[0] === 'r' ? !!STATUS.trailInfo[id.slice(2)] : LIFTS.includes(id.slice(2));
 const nextStop = () => { const k = mt().day, D = d.days[k] && dayOf(k); return D && D.stops.length > D.done ? D.stops[D.done] : D && D.done ? 'home' : null; };
@@ -1511,7 +1512,7 @@ const views = {
   runs() {
     const f = F('runs'), o = opts(), aims = dayOf(dayKey()).stops.filter(x => x !== 'lunch' && known(x) && aimed(x)), rest = l => l.filter(x => known(x) && !aims.includes(x)), group = (h, l) => l.length ? `<h2>${h}</h2>` + l.map(markCell).join('') : ''; let hidden = 0;
     const list = RUNS.filter(n => fits('runs', STATUS.areas[STATUS.trailInfo[n][0]]) && (!f.color || STATUS.trailInfo[n][1] === f.color)).filter(n => smooth('runs', n)).filter(n => R.isOpen(R.runKey(n), o) || f.shut || (hidden++, false)).map(n => markCell('r:' + n)).join('');
-    return head('to') + `<main><h1>My runs</h1><div class="key"><span>${AIM(true)}<b>Target</b> ski it ${dayName(dayKey())}</span><span>${STAR(true)}<b>Favorite</b> prefer it</span><span>${BAN(true)}<b>Avoid</b> tap once</span><span>${STOP}<b>Block</b> tap twice, last resort</span></div>${s.full ? '<p class="note">That\'s 8 targets, the most I can plan. Remove one first.</p>' : ''}${searchBox('runs')}<div id="browse">${group('Targets for ' + dayName(dayKey()), aims)}${group('Favorites', rest(d.fav))}${group('Avoid', rest(d.skip))}${group('Blocked', rest(d.block))}<h2>All runs</h2>${filters('runs', true)}${list || '<p>No open runs match.</p>'}${hidden || f.shut ? btn('filter', f.shut ? 'Hide closed' : `Show ${hidden} closed`, '', 'runs|shut|' + (f.shut ? '' : '1')) : ''}</div></main>`;
+    return head('to') + `<main><h1>My runs</h1><div class="key"><span>${AIM(true)}<b>Target</b> ski it ${dayName(dayKey())}</span><span>${STAR(true)}<b>Favorite</b> prefer it</span><span>${DOWN(1)}<b>Less</b> tap once</span><span>${DOWN(2)}<b>Avoid</b> tap twice</span><span>${STOP}<b>Block</b> tap three times, last resort</span></div>${s.full ? '<p class="note">That\'s 8 targets, the most I can plan. Remove one first.</p>' : ''}${searchBox('runs')}<div id="browse">${group('Targets for ' + dayName(dayKey()), aims)}${group('Favorites', rest(d.fav))}${group('Less', rest(d.meh))}${group('Avoid', rest(d.skip))}${group('Blocked', rest(d.block))}<h2>All runs</h2>${filters('runs', true)}${list || '<p>No open runs match.</p>'}${hidden || f.shut ? btn('filter', f.shut ? 'Hide closed' : `Show ${hidden} closed`, '', 'runs|shut|' + (f.shut ? '' : '1')) : ''}</div></main>`;
   },
   fun() {
     return head('to') + `<main><h1>Most fun</h1>${btn('view', `<small>Ending at</small>${esc(s.until ? s.until.label : 'Anywhere')}<small class="change">Tap to change</small>`, 'place', 'until')}<h1>How long?</h1><div class="grid">${SPANS.map(([m, l]) => btn('fun', l, '', m)).join('')}</div></main>`;
@@ -1547,9 +1548,9 @@ const views = {
     <p>${guessing(k) ? `Runs and lift lines are from ${stampText()} on ${STATUS.time.slice(5, 10)}. Lifts on hold then are assumed to be running.` : `Uses the ${stampText()} status.`} Times are estimates with a quarter extra for stops. Check that the lodge is open. Favorites and plans stay on this phone.</p></main>`;
   },
   choose() {
-    const f = F('choose'), o = dayOpts(dayKey()), runs = f.kind === 'run', favs = [...d.fav, ...d.skip, ...d.block].filter(known), D = dayOf(dayKey()), left = DAYLEN - D.stops.filter(x => x !== 'lunch').length; let hidden = 0;
+    const f = F('choose'), o = dayOpts(dayKey()), runs = f.kind === 'run', favs = [...d.fav, ...d.meh, ...d.skip, ...d.block].filter(known), D = dayOf(dayKey()), left = DAYLEN - D.stops.filter(x => x !== 'lunch').length; let hidden = 0;
     const list = (runs ? RUNS.filter(n => fits('choose', STATUS.areas[STATUS.trailInfo[n][0]]) && (!f.color || STATUS.trailInfo[n][1] === f.color)) : LIFTS.filter(n => fits('choose', areaOf(n)))).filter(n => !runs || smooth('choose', n)).filter(n => (runs ? R.isOpen(R.runKey(n), o) && R.spots(R.runKey(n)) : R.liftState(n, o) === 'Open') || f.shut || (hidden++, false)).map(n => chooseCell((runs ? 'r:' : 'l:') + n)).join('');
-    return head('day') + `<main><h1>Plan ${dayName(dayKey())}</h1><p>${s.full ? `That's the most I can plan. Remove one first.` : left ? `Tap a name to add it, up to ${left} more. Star a favorite. Tap the circle once to avoid a run, twice to block it.` : `The plan is full.`}</p>${searchBox('choose')}<div id="browse">${favs.length ? `<h2>Favorites${d.skip.length + d.block.length ? ' and runs to avoid' : ''}</h2>` + favs.map(chooseCell).join('') : ''}<h2>Everything</h2>${seg('choose', 'kind', [['lift', 'Lifts'], ['run', 'Runs']])}${filters('choose', runs)}${list || '<p>Nothing open matches.</p>'}${hidden || f.shut ? btn('filter', f.shut ? 'Hide closed' : `Show ${hidden} closed`, '', 'choose|shut|' + (f.shut ? '' : '1')) : ''}</div></main><div class="pair" style="grid-template-columns:1fr">${btn('view', 'See the plan', 'main', 'day')}</div>`;
+    return head('day') + `<main><h1>Plan ${dayName(dayKey())}</h1><p>${s.full ? `That's the most I can plan. Remove one first.` : left ? `Tap a name to add it, up to ${left} more. Star a favorite. Tap the thumb once for less of a run, twice to avoid it, three times to block it.` : `The plan is full.`}</p>${searchBox('choose')}<div id="browse">${favs.length ? `<h2>Favorites${d.meh.length + d.skip.length + d.block.length ? ' and thumbs down' : ''}</h2>` + favs.map(chooseCell).join('') : ''}<h2>Everything</h2>${seg('choose', 'kind', [['lift', 'Lifts'], ['run', 'Runs']])}${filters('choose', runs)}${list || '<p>Nothing open matches.</p>'}${hidden || f.shut ? btn('filter', f.shut ? 'Hide closed' : `Show ${hidden} closed`, '', 'choose|shut|' + (f.shut ? '' : '1')) : ''}</div></main><div class="pair" style="grid-template-columns:1fr">${btn('view', 'See the plan', 'main', 'day')}</div>`;
   },
   options() {
     return head(s.laps ? 'fun' : 'to') + `<main><h1>${/^To /.test(s.title) && s.goal.run ? 'To ' + tint('r:' + s.goal.name, s.title.slice(3)) : esc(s.title)}</h1>` + s.routes.map((r, i) => {
@@ -1658,7 +1659,7 @@ const act = {
     if (i < 0 && D.stops.filter(x => x !== 'lunch').length >= DAYLEN) { const x = D.stops.slice(D.done).filter(x => D.fill.includes(x)).at(-1); if (x) { setDay(k, { stops: D.stops.filter(y => y !== x) }); D = dayOf(k); } }   // a new target outranks a filled-in favorite
     if (i >= 0) setDay(k, { stops: D.stops.filter(x => x !== id), done: D.done - (i < D.done ? 1 : 0) }); else if (D.stops.filter(x => x !== 'lunch').length >= DAYLEN) s.full = true;
     else { const E = { ...D, stops: [...D.stops, id] }; setDay(k, { stops: bestOrder(E, dayOpts(k), ...dayStart(k, E)) }); } redraw(); },
-  mk: a => { const i = a.indexOf('|'), k = a.slice(0, i), id = a.slice(i + 1), to = k === 'fav' ? d.fav.includes(id) ? '' : 'fav' : d.skip.includes(id) ? 'block' : d.block.includes(id) ? '' : 'skip'; for (const l of ['fav', 'skip', 'block']) d[l] = d[l].filter(x => x !== id); if (to) d[to].push(id); saveDay(); redraw(); },
+  mk: a => { const i = a.indexOf('|'), k = a.slice(0, i), id = a.slice(i + 1), to = k === 'fav' ? d.fav.includes(id) ? '' : 'fav' : d.meh.includes(id) ? 'skip' : d.skip.includes(id) ? 'block' : d.block.includes(id) ? '' : 'meh'; for (const l of ['fav', 'meh', 'skip', 'block']) d[l] = d[l].filter(x => x !== id); if (to) d[to].push(id); saveDay(); redraw(); },
   dnext: () => { const k = mt().day, D = dayOf(k), id = nextStop(); if (s.view === 'day') s.from = dayFrom(k, D); const lodge = id === 'lunch' && D.lunch === 'near' && simulate({ ...D, stops: ['lunch'], done: 0 }, dayOpts(k), s.from.nodes, dayStart(k, D)[1])[0].lodge, g = eitherEnd(goalOf(id, lodge ? { ...D, lunch: lodge } : D)); if (!g) { s.none = { missing: nameOf(id, D) }; return show('none'); } plan(g, 'To ' + nameOf(id, D).replace('Lunch: ', '')); },
   arrived: () => { s.from = s.goal.home ? START.home : { ...s.goal, side: s.goal.side }; show('to'); },
   home: () => endHere(HOME) || plan(HOME, 'Way home'), lift: n => endHere(eitherEnd(baseOf(n))) || plan(eitherEnd(baseOf(n)), 'To ' + nice(n)),
