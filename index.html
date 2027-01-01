@@ -1339,7 +1339,7 @@ try { liveApply(STATUS, JSON.parse(localStorage.getItem(LIVE_KEY))); } catch {}
 const DEFAULTS = {"fav":["r:Treasure Hollow","r:Temptation","r:Kokopelli","r:Cascade"],"skip":["r:White Pine","r:Muckers","r:Silver Queen"],"block":[],"days":{"2026-12-31":{"stops":["r:Cascade","r:Kokopelli","lunch","r:Georgeanna"],"lunch":"red","at":555,"noon":705,"stay":45,"done":0,"pos":null,"fill":[],"moved":false}}};   // what a phone starts with until it saves its own
 
 {
-const VERSION = 'Version 22, Jan 1, 2027, 8:53 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
+const VERSION = 'Version 23, Jan 1, 2027, 9:03 AM Park City time', R = makeRouter(GRAPH, STATUS, WALKS, KNOWN), app = document.getElementById('app'), KEY = 'pc-way-1';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const AREA_C = /Condor|Day Break|Iron Mountain|OBX|Peak 5/, areaOf = n => STATUS.areas[STATUS.liftArea[n]], sideOf = area => AREA_C.test(area) ? 'C' : 'V';
 const az = new Intl.Collator('en', { numeric: true }).compare;
@@ -1380,7 +1380,7 @@ const START = { home: { ...HOME, label: 'the condo' }, qv: { label: 'Quicksilver
 // ---- My day: favorites and a plan per date, kept apart from the live state so a new status doesn't wipe them
 const DKEY = 'pc-day-1', DAYLEN = 8, PAD = 1.25, seeds = (KNOWN.favorites || []).map(n => 'r:' + n);
 let d = typeof DEFAULTS === 'object' ? DEFAULTS : { fav: seeds, days: {} }; try { const o = JSON.parse(localStorage.getItem(DKEY)); if (Array.isArray(o?.fav) && o.days) d = o; } catch {}
-d.skip = Array.isArray(d.skip) ? d.skip : []; d.block = Array.isArray(d.block) ? d.block : []; d.meh = Array.isArray(d.meh) ? d.meh : [];
+d.skip = Array.isArray(d.skip) ? d.skip : []; d.block = Array.isArray(d.block) ? d.block : []; d.meh = Array.isArray(d.meh) ? d.meh : []; d.tried = Array.isArray(d.tried) ? d.tried : [];   // tried: runs followed on a sign
 const saveDay = () => { try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch {} };
 const addDays = (day, n) => { const [y, m, x] = day.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, x + n)); return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`; };
 const dayName = day => { const [y, m, x] = day.split('-').map(Number); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, x)).getUTCDay()] + ` ${m}/${x}`; };
@@ -1416,7 +1416,7 @@ function simulate(D, o, from, t) {               // the day in order: arrival ti
     if (g.ride && t > R.closeAt(g.ride) - 3) { leg.bad = 'Too late: it closes ' + clock(R.closeAt(g.ride)); t = leg.t; leg.steps = null; continue; }
     if (id === 'home') break;
     if (id === 'lunch') { leg.lodge = D.lunch === 'near' ? lodgeAt(r.goal) : D.lunch; const e = eatFrom(t, D); leg.free = e - t; leg.eat = t = e; }
-    const x = after(id, D, r.goal, o); cur = x.nodes; t += x.mins; leg.out = t;
+    const x = after(id, D, r.goal, o); cur = leg.end = x.nodes; t += x.mins; leg.out = t;
   }
   return legs;
 }
@@ -1454,7 +1454,30 @@ function buildDay(k) {                            // targets and lunch first, th
     const next = arrange({ ...now.E, stops: [...now.E.stops, id], fill: [...now.E.fill, id] });
     if (next.bad > bad || next.end > lateEnd || next.eat > lateEat) { misses++; const why = next.legs.find(l => l.id === id)?.bad; left.push(name + (why && !/^Too late/.test(why) ? ' (no way there now)' : ' (no time)')); } else now = next;
   }
+  now = addVariety(now, o, from, t0, lateEat);
   setDay(k, now.E); s.left = left.join(', ');
+}
+// Time left over goes to runs you have not done yet: a good long run for the minutes it takes, in an area the day has not used much.
+const tried = () => new Set([...d.tried, ...d.fav, ...seeds, ...Object.values(d.days).flatMap(D => (D.stops || []).slice(0, D.done || 0))]);
+function addVariety(now, o, from, t0, lateEat) {
+  const been = tried(), fresh = RUNS.filter(n => { const k = R.runKey(n), p = PITCH[k], id = 'r:' + n; return p && p[0] >= 300 && R.spots(k) && R.isOpen(k, o) && !(KNOWN.boring || []).includes(k) && !(STATUS.trailInfo[n][1] === 'Black' && p[2] > 28) && ![d.meh, d.skip, d.block].some(l => l.includes(id)); });
+  const like = n => { const g = !!(STATUS.trails[n] & 2); return { Green: g ? .5 : .35, Blue: g ? 1 : .6, Black: g ? .7 : .4 }[STATUS.trailInfo[n][1]]; }, area = n => STATUS.trailInfo[n][0];
+  const check = E => { const legs = simulate(E, o, from, t0); return { legs, E, bad: legs.filter(l => l.bad).length, end: legs.at(-1).arr ?? Infinity, eat: legs.find(l => l.id === 'lunch')?.eat ?? 0 }; };
+  const fun = x => { const on = new Set(), areas = {}; let v = 0; const add = (n, len, f) => { const k = R.runKey(n); v += len * like(n) * (been.has('r:' + n) ? .25 : 1) * (on.has(k) ? .1 : 1) * f; on.add(k); };   // new skiing in a whole day, each run counted once
+    for (const l of x.legs) { for (const y of l.steps || []) { const id = y.kind === 'run' && y.len > 150 && runId(y); if (id) add(id.slice(2), y.len, .6); } if (l.id[0] === 'r' && !l.bad) { const n = l.id.slice(2), p = PITCH[R.runKey(n)]; if (p) { add(n, p[0], .7 ** (areas[area(n)] || 0)); areas[area(n)] = (areas[area(n)] || 0) + 1; } } } return v; };
+  const room = at => {                      // the best new run that fits before stop number `at`
+    const E = now.E, prev = now.legs[at - 1], start = prev ? prev.end : from, t = prev ? prev.out : t0; if (!start || t == null) return null;
+    const used = {}, skied = new Set(now.legs.flatMap(l => (l.steps || []).filter(x => x.kind === 'run' && x.len > 250).map(x => x.key))); for (const id of E.stops) if (id[0] === 'r') used[area(id.slice(2))] = (used[area(id.slice(2))] || 0) + 1;
+    const c = fresh.filter(n => !E.stops.includes('r:' + n)), r = R.reach(start, c.map(n => R.spots(R.runKey(n)).top), { ...o, now: t });
+    const worth = (n, k, len, on) => len * like(n) * (been.has('r:' + n) ? .25 : 1) * (skied.has(k) || on.has(k) ? .2 : 1);
+    const best = c.map((n, i) => { const k = R.runKey(n), len = PITCH[k][0], on = new Set(); if (!r[i]) return null; let v = 0;   // runs on the way count too
+      for (const x of r[i].steps) { const id = x.kind === 'run' && x.len > 150 && runId(x); if (id) { v += worth(id.slice(2), x.key, x.len, on); on.add(x.key); } }
+      return [(v * .6 + worth(n, k, len, on) * .7 ** (used[area(n)] || 0)) / (r[i].mins + len / 350 + 2), n]; }).filter(Boolean).sort((x, y) => y[0] - x[0]).slice(0, 10), base = fun(now); let top = null;
+    for (const [, n] of best) { const i = E.done + at, id = 'r:' + n, x = check({ ...E, stops: [...E.stops.slice(0, i), id, ...E.stops.slice(i)], fill: [...E.fill, id] }); if (x.bad > now.bad || x.end > 960 || x.eat > lateEat) continue; x.rate = (fun(x) - base) / Math.max(8, x.end - now.end); if (x.rate > (top ? top.rate : 0)) top = x; }
+    return top; };
+  while (now.E.stops.slice(now.E.done).filter(x => x !== 'lunch').length < DAYLEN) {
+    const eat = now.legs.findIndex(l => l.id === 'lunch' && l.free > 25), next = eat >= 0 && room(eat) || now.end < 935 && room(now.legs.length - 1); if (!next) break; now = next; }
+  return now;
 }
 // On the day, plan from the place on the first screen, however you got there. Otherwise from the last stop done, or the condo.
 const dayNow = k => { const t = mt(), m = s.noon ? 720 : t.min; return k === t.day && m > 480 && m < 1050 ? m : null; }, dayFrom = (k, D) => dayNow(k) != null && s.from ? s.from : D.done && D.pos ? D.pos : START.home;
@@ -1564,7 +1587,7 @@ const leftText = () => left == null ? '' : left < 1000 ? `${Math.max(10, Math.ro
 function onFix(p) {
   if (s.view !== 'step' || !s.route) return; const f = read(p), n = s.route.steps.length; if (s.i >= n) return;
   const r = follow(s.route, s.i, f.x, f.y, f.acc, f.t || Date.now()), was = off; if (r.i !== s.i) offHold = 0; off = r.off || Date.now() < offHold; left = r.left; gnote = f.acc > 60 ? 'Weak GPS' : '';
-  if (r.i !== s.i && Date.now() > hold) { s.i = r.i; s.undo = null; s.msg = ''; s.auto = true; show(); scrollTo(0, 0); return; }
+  if (r.i !== s.i && Date.now() > hold) { if (r.i > s.i) didRun(s.route.steps[s.i]); s.i = r.i; s.undo = null; s.msg = ''; s.auto = true; show(); scrollTo(0, 0); return; }
   if (was !== off) return show();
   const el = document.getElementById('gps'); if (el) el.textContent = gnote || leftText();
 }
@@ -1574,6 +1597,7 @@ function syncGps() {                                // GPS runs only while a rou
   if (!need && watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; off = false; left = null; }
 }
 
+const didRun = x => { const id = x?.kind === 'run' && x.len > 250 && runId(x); if (id && !d.tried.includes(id)) { d.tried.push(id); saveDay(); } };
 const blockedOn = r => { const b = tastes().block; return [...new Set(r.steps.filter(x => x.kind === 'run' && b.has(x.key)).map(x => x.name))]; };
 // ---- Map: a screen like the others (GitHub Pages build only). s.map: { from: screen to go back to, y, key: what is tapped, r: route on it ('cur' or a number in s.routes), i: step }
 const MAPV = GEO && typeof makeMap === 'function' ? makeMap(GRAPH, SHAPES, R, KNOWN, GEO.lines) : null; let refit = '';
@@ -1633,10 +1657,10 @@ const views = {
     const k = dayKey(), D = dayOf(k), o = dayOpts(k), [from, t0] = dayStart(k, D), legs = simulate(D, o, from, t0), last = legs.at(-1), picks = D.stops.filter(x => x !== 'lunch').length;
     const via = l => { const v = (l.steps || []).filter(x => x.kind !== 'walk' && x.name !== 'Unnamed connector').map(hop); return v.length ? v.join(' → ') + ' →' : 'You are already there'; };
     const card = (l, i) => { const at = D.done + i, isHome = l.id === 'home';
-      return (l.free > 25 ? `<p class="free">About ${Math.round(l.free / 5) * 5} min free before lunch</p>` : '') + `<div class="stop"><div>${l.bad ? '' : `<small>${via(l)}</small>`}<p class="dest"><b class="when">${l.bad ? '' : clock(l.eat || l.arr)}</b><b>${tint(l.id, nameOf(l.id, l.lodge ? { ...D, lunch: l.lodge } : D))}</b></p>${l.eat > D.noon + 45 ? '<p class="note">Later than you asked for. Remove a run, or pick a closer place below.</p>' : ''}${l.bad ? `<p class="note">${esc(l.bad)}</p>` : ''}</div>${isHome ? '' : `<div class="nudge">${at > D.done ? btn('dmove', 'Up', '', at + '|-1') : ''}${at < D.stops.length - 1 ? btn('dmove', 'Down', '', at + '|1') : ''}${btn('dcut', 'Remove', '', at)}</div>`}</div>`; };
-    const spare = last.arr ? 960 - last.arr : 0, days = dates();
+      return (l.free > 25 ? `<p class="free">About ${Math.round(l.free / 5) * 5} min free before lunch</p>` : '') + `<div class="stop"><div>${l.bad ? '' : `<small>${via(l)}</small>`}<p class="dest"><b class="when">${l.bad ? '' : clock(l.eat || l.arr)}</b><b>${tint(l.id, nameOf(l.id, l.lodge ? { ...D, lunch: l.lodge } : D))}</b>${D.fill.includes(l.id) && !been.has(l.id) ? ' new' : ''}</p>${l.eat > D.noon + 45 ? '<p class="note">Later than you asked for. Remove a run, or pick a closer place below.</p>' : ''}${l.bad ? `<p class="note">${esc(l.bad)}</p>` : ''}</div>${isHome ? '' : `<div class="nudge">${at > D.done ? btn('dmove', 'Up', '', at + '|-1') : ''}${at < D.stops.length - 1 ? btn('dmove', 'Down', '', at + '|1') : ''}${btn('dcut', 'Remove', '', at)}</div>`}</div>`; };
+    const spare = last.arr ? 960 - last.arr : 0, days = dates(), been = tried();
     return head('to') + `<main><h1>My day</h1><div class="seg">${days.map(x => `<button data-act="dday" data-arg="${x}" aria-pressed="${x === k}" class="${x === k ? 'on' : ''}">${dayName(x)}</button>`).join('')}</div>
-    ${dayNow(k) == null ? '' : btn('dfrom', `<small>Starting from</small>${esc(dayFrom(k, D).label)}<small class="change">Tap to change</small>`, 'place')}${k === mt().day ? nextBtn('main') : ''}${picks || d.fav.length ? btn('dbuild', 'Build my day<small>Targets first, then favorites</small>', k === mt().day && nextStop() ? '' : 'main') : ''}${s.left ? `<p>Left out: ${esc(s.left)}.</p>` : ''}${btn('view', picks ? 'Add or remove runs and lifts' : 'Pick runs and lifts', picks || d.fav.length ? '' : 'main', 'choose')}${D.moved && picks + (D.stops.includes('lunch') ? 1 : 0) - D.done > 1 ? btn('dbest', 'Put them in the best order') : ''}
+    ${dayNow(k) == null ? '' : btn('dfrom', `<small>Starting from</small>${esc(dayFrom(k, D).label)}<small class="change">Tap to change</small>`, 'place')}${k === mt().day ? nextBtn('main') : ''}${btn('dbuild', 'Build my day<small>Targets, favorites, then new runs</small>', k === mt().day && nextStop() ? '' : 'main')}${s.left ? `<p>Left out: ${esc(s.left)}.</p>` : ''}${btn('view', picks ? 'Add or remove runs and lifts' : 'Pick runs and lifts', '', 'choose')}${D.moved && picks + (D.stops.includes('lunch') ? 1 : 0) - D.done > 1 ? btn('dbest', 'Put them in the best order') : ''}
     ${D.done || dayAway(k, D) ? `<p>${D.done ? D.done + ' done. ' : ''}${dayNow(k) == null ? 'Starting from: ' + esc(dayFrom(k, D).label) : 'Times below start now.'}</p>` : ''}${D.done ? btn('drestart', 'Start the plan over') : ''}
     ${picks || D.done ? legs.map(card).join('') + (spare > 25 ? `<p class="free">About ${spare >= 90 ? Math.floor(spare / 30) / 2 + ' hours' : Math.round(spare / 5) * 5 + ' min'} to spare before 4:00</p>` : '') : '<p>Fits your runs around lunch and gets you home.</p>'}
     <h2>Lunch</h2><select data-lunch aria-label="Where to have lunch"><option value="">No lunch stop</option>${Object.entries(EAT).sort((a, b) => (b[0] === 'near') - (a[0] === 'near')).map(([v, e]) => `<option value="${v}" ${D.stops.includes('lunch') && D.lunch === v ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select>
@@ -1769,7 +1793,7 @@ const act = {
   home: () => endHere(HOME) || plan(HOME, 'Way home'), lift: n => endHere(eitherEnd(baseOf(n))) || plan(eitherEnd(baseOf(n)), 'To ' + nice(n)),
   run: n => { const g = runGoal(n); if (g) return endHere(g) || plan(g, 'To ' + n); s.none = { missing: n }; show('none'); },
   gondola: () => { if (endHere({ label: 'Quicksilver Gondola', nodes: [...R.ends(QMV, 0), ...R.ends(QCV, 0)], ride: QMV })) return; const v = s.from.side === 'V', n = v ? QMV : QCV; plan({ label: 'Quicksilver Gondola', nodes: R.ends(n, 0), ride: n, at: v ? 'qc' : 'qv', side: s.from.side }, 'To Quicksilver'); },
-  ski: () => { s.from = { label: 'bottom of ' + s.goal.name, nodes: [R.bottom(s.route.goal, opts())], side: s.goal.side }; show('to'); },
+  ski: () => { if (!d.tried.includes('r:' + s.goal.name)) { d.tried.push('r:' + s.goal.name); saveDay(); } s.from = { label: 'bottom of ' + s.goal.name, nodes: [R.bottom(s.route.goal, opts())], side: s.goal.side }; show('to'); },
   filter: a => { const [v, k, val] = a.split('|'), f = F(v); f[k] = val; if (k === 'side' && f.area && val && sideOf(f.area) !== val) f.area = ''; const y = scrollY; show(); scrollTo(0, y); },
   anywhere: () => { s.until = null; show('fun'); }, direct: () => plan(s.goal, 'To ' + s.goal.label),
   fun: m => { const g = s.until, o = opts(), need = g && (g.run || g.ride); s.span = +m; s.laps = true; s.undo = null; s.msg = ''; s.title = 'Most fun in ' + SPANS.find(x => x[0] === +m)[1]; s.goal = g || HOME;
@@ -1779,7 +1803,7 @@ const act = {
     if (g && !direct.length && !s.from.nodes.some(n => to.includes(n))) return plan(g, 'To ' + g.label);
     s.none = { brief: true, need: direct.length ? Math.min(...direct.map(r => r.mins)) : 0 }; show('none'); },
   go: i => { s.route = s.routes[i]; s.auto = false; if (s.laps) { s.route = { ...s.route, budget: s.span / PAD, free: !s.until }; } if (s.laps) s.goal = !s.until ? endGoal(s.route) : /Quicksilver/.test(s.until.ride) ? endGoal({ end: s.until.ride, goal: s.route.goal }) : s.until.run ? { ...s.until, part: !s.until.nodes.includes(s.route.goal) } : s.until; s.i = 0; s.undo = null; s.msg = ''; show('step'); },
-  next: () => { s.i++; s.auto = false; s.undo = null; s.msg = ''; show(); }, prev: () => { s.i = Math.max(0, s.i - 1); show(); },
+  next: () => { didRun(s.route.steps[s.i]); s.i++; s.auto = false; s.undo = null; s.msg = ''; show(); }, prev: () => { s.i = Math.max(0, s.i - 1); show(); },
   closed: () => {
     const x = s.route.steps[s.i]; s.undo = { goal: s.goal, routes: s.routes, laps: s.laps, route: s.route, i: s.i, shut: s.shut, opened: s.opened, from: s.from };
     x.keys.forEach(k => setOpen(k, false)); s.from = { ...s.from, label: 'where ' + stepName(x) + ' starts', nodes: [x.at], home: false };
